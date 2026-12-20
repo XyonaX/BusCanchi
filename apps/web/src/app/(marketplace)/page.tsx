@@ -266,7 +266,7 @@ export default function HomePage() {
 
               <h2
                 id="b2b-cta-heading"
-                className="font-display text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl"
+                className="font-display text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl text-white"
               >
                 Llená tu agenda y cobrá señas sin perder tiempo
               </h2>
