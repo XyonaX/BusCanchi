@@ -183,8 +183,8 @@ jobs:
       - name: Run Web unit tests
         run: pnpm --filter web test
 
-      - name: Build Web app
-        run: pnpm --filter web build
+      - name: Build Shared & Web app
+        run: pnpm turbo run build --filter=web
 
   e2e:
     name: Playwright E2E
