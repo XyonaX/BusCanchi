@@ -21,8 +21,8 @@ export default function HomePage() {
   const sampleDeposit = formatArsFromCents(1200000);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-4xl flex-col gap-6 px-4 py-10 sm:px-6">
-      <header className="flex flex-col gap-2">
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
+      <section className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Badge variant="success" icon={<CheckCircle2 className="h-3.5 w-3.5" />}>
             Disponibilidad en tiempo real
@@ -31,12 +31,12 @@ export default function HomePage() {
         <h1 className="font-display text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">
           Reservá tu cancha al instante, sin llamadas
         </h1>
-        <p className="text-base text-text-secondary">
+        <p className="max-w-2xl text-base text-text-secondary">
           Plataforma nacional de búsqueda y reserva de canchas deportivas (ejemplo de seña online:{' '}
           <strong className="font-semibold text-text-primary tabular-nums">{sampleDeposit}</strong>
           ).
         </p>
-      </header>
+      </section>
 
       <Card>
         <CardHeader>
@@ -61,6 +61,6 @@ export default function HomePage() {
           </div>
         </CardContent>
       </Card>
-    </main>
+    </div>
   );
 }
