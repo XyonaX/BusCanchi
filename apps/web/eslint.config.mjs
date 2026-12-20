@@ -1,3 +1,8 @@
 import baseConfig from '@canchi/config/eslint';
 
-export default [...baseConfig];
+export default [
+  {
+    ignores: ['next-env.d.ts', '.next/**'],
+  },
+  ...baseConfig,
+];

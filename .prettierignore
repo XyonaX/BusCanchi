@@ -9,3 +9,5 @@ playwright-report
 test-results
 pnpm-lock.yaml
 docs
+next-env.d.ts
+apps/web/AGENTS.md
