@@ -1,17 +1,52 @@
+import { randomUUID } from 'node:crypto';
 import type {
+  AuthSessionDto,
+  LoginInput,
   PublicUserDto,
   RegisterInput,
   ResendVerificationInput,
   VerifyEmailInput,
 } from '@canchi/shared';
+import { env } from '../../config/env';
 import { AppError } from '../../shared/errors/app-error';
 import type { AuthRepository, AuthUserRecord } from './auth.repository';
 import type { AuthEmailDispatcher } from './email.dispatcher';
-import { generateVerificationToken, hashPassword, hashVerificationToken } from './password';
+import { signAccessToken } from './jwt';
+import {
+  generateVerificationToken,
+  hashPassword,
+  hashVerificationToken,
+  verifyPassword,
+} from './password';
 
 export const VERIFICATION_TTL_HOURS = 24;
 const VERIFICATION_TTL_MS = VERIFICATION_TTL_HOURS * 60 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
+
+let dummyPasswordHashPromise: Promise<string> | null = null;
+function getDummyPasswordHash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = hashPassword('canchi_dummy_anti_timing_password_2026');
+  }
+  return dummyPasswordHashPromise;
+}
+
+export interface SessionClientMetadata {
+  userAgent?: string;
+  ipAddress?: string;
+}
+
+export interface LoginServiceResult extends AuthSessionDto {
+  refreshToken: string;
+  refreshMaxAgeMs: number;
+}
+
+export interface RefreshServiceResult {
+  accessToken: string;
+  expiresIn: number;
+  refreshToken: string;
+  refreshMaxAgeMs: number;
+}
 
 function toPublicUserDto(user: AuthUserRecord): PublicUserDto {
   return {
@@ -145,5 +180,159 @@ export class AuthService {
     });
 
     return { sent: true, message: genericMessage };
+  }
+
+  async login(input: LoginInput, meta: SessionClientMetadata = {}): Promise<LoginServiceResult> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const user = await this.repo.findByEmail(normalizedEmail);
+
+    if (!user || !user.passwordHash) {
+      await verifyPassword(await getDummyPasswordHash(), input.password);
+      throw AppError.unauthorized('Invalid email or password', 'invalid_credentials');
+    }
+
+    const validPassword = await verifyPassword(user.passwordHash, input.password);
+    if (!validPassword) {
+      throw AppError.unauthorized('Invalid email or password', 'invalid_credentials');
+    }
+
+    if (!user.emailVerified) {
+      throw AppError.forbidden(
+        'Please verify your email address before signing in',
+        'email_not_verified',
+      );
+    }
+
+    const now = this.nowFn();
+    const refreshMaxAgeMs = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
+    const { rawToken, tokenHash } = generateVerificationToken();
+
+    await this.repo.createRefreshToken({
+      id: randomUUID(),
+      userId: user.id,
+      tokenHash,
+      familyId: randomUUID(),
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+      expiresAt: new Date(now.getTime() + refreshMaxAgeMs),
+    });
+
+    const { token: accessToken, expiresIn } = signAccessToken(
+      {
+        sub: user.id,
+        email: user.email,
+        role: user.platformRole,
+      },
+      { now },
+    );
+
+    return {
+      accessToken,
+      expiresIn,
+      user: toPublicUserDto(user),
+      refreshToken: rawToken,
+      refreshMaxAgeMs,
+    };
+  }
+
+  async refresh(
+    rawRefreshToken: string | undefined,
+    meta: SessionClientMetadata = {},
+  ): Promise<RefreshServiceResult> {
+    if (!rawRefreshToken) {
+      throw AppError.unauthorized('Refresh token cookie is required', 'missing_refresh_token');
+    }
+
+    const now = this.nowFn();
+    const tokenHash = hashVerificationToken(rawRefreshToken);
+    const stored = await this.repo.findRefreshTokenByHash(tokenHash);
+
+    if (!stored) {
+      throw AppError.unauthorized('Invalid refresh token', 'invalid_refresh_token');
+    }
+
+    // Reuse detection: token was already rotated into a child token
+    if (stored.revokedAt !== null && stored.replacedByTokenId !== null) {
+      await this.repo.revokeRefreshTokenFamily(stored.familyId, now);
+      throw AppError.unauthorized(
+        'Refresh token reuse detected. All sessions in this family were revoked.',
+        'refresh_token_reused',
+      );
+    }
+
+    if (stored.revokedAt !== null) {
+      throw AppError.unauthorized('Refresh token has been revoked', 'refresh_token_revoked');
+    }
+
+    if (stored.expiresAt.getTime() <= now.getTime()) {
+      await this.repo.revokeRefreshTokenById(stored.id, now);
+      throw AppError.unauthorized('Refresh token has expired', 'refresh_token_expired');
+    }
+
+    const user = await this.repo.findById(stored.userId);
+    if (!user) {
+      await this.repo.revokeRefreshTokenFamily(stored.familyId, now);
+      throw AppError.unauthorized('Account no longer exists', 'invalid_refresh_token');
+    }
+
+    const refreshMaxAgeMs = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
+    const { rawToken: nextRawToken, tokenHash: nextTokenHash } = generateVerificationToken();
+
+    const createdNext = await this.repo.rotateRefreshToken({
+      currentTokenId: stored.id,
+      revokedAt: now,
+      newToken: {
+        id: randomUUID(),
+        userId: user.id,
+        tokenHash: nextTokenHash,
+        familyId: stored.familyId,
+        userAgent: meta.userAgent,
+        ipAddress: meta.ipAddress,
+        expiresAt: new Date(now.getTime() + refreshMaxAgeMs),
+      },
+    });
+
+    if (!createdNext) {
+      throw AppError.unauthorized(
+        'Refresh token reuse detected. All sessions in this family were revoked.',
+        'refresh_token_reused',
+      );
+    }
+
+    const { token: accessToken, expiresIn } = signAccessToken(
+      {
+        sub: user.id,
+        email: user.email,
+        role: user.platformRole,
+      },
+      { now },
+    );
+
+    return {
+      accessToken,
+      expiresIn,
+      refreshToken: nextRawToken,
+      refreshMaxAgeMs,
+    };
+  }
+
+  async logout(rawRefreshToken: string | undefined): Promise<void> {
+    if (!rawRefreshToken) return;
+
+    const tokenHash = hashVerificationToken(rawRefreshToken);
+    const stored = await this.repo.findRefreshTokenByHash(tokenHash);
+    if (stored && stored.revokedAt === null) {
+      await this.repo.revokeRefreshTokenById(stored.id, this.nowFn());
+    }
+  }
+
+  async getMe(userId: string): Promise<{ user: PublicUserDto }> {
+    const user = await this.repo.findById(userId);
+    if (!user) {
+      throw AppError.unauthorized('User not found', 'user_not_found');
+    }
+    return {
+      user: toPublicUserDto(user),
+    };
   }
 }
