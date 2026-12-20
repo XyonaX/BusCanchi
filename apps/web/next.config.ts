@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname, '../..'),
   },
+  experimental: {
+    turbopackPluginRuntimeStrategy: 'workerThreads',
+  },
   async rewrites() {
     const apiBaseUrl = resolveApiInternalUrl(process.env);
     return buildApiRewrites(apiBaseUrl);
