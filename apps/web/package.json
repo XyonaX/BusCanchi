@@ -13,6 +13,8 @@
     "@canchi/shared": "workspace:*"
   },
   "devDependencies": {
-    "@canchi/config": "workspace:*"
+    "@canchi/config": "workspace:*",
+    "eslint": "^9.21.0",
+    "typescript": "^5.8.2"
   }
 }
