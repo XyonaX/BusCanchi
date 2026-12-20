@@ -1,0 +1,70 @@
+import { z } from 'zod';
+
+const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    LOG_LEVEL: logLevelSchema.optional(),
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    WEB_URL: z.string().url().default('http://localhost:3000'),
+    DATABASE_URL: z.string().min(1).optional(),
+    REDIS_URL: z.string().min(1).optional(),
+    JWT_ACCESS_SECRET: z.string().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.NODE_ENV === 'production') {
+      if (!val.DATABASE_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DATABASE_URL'],
+          message: 'DATABASE_URL is required in production',
+        });
+      }
+      if (!val.REDIS_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['REDIS_URL'],
+          message: 'REDIS_URL is required in production',
+        });
+      }
+      if (!val.JWT_ACCESS_SECRET || val.JWT_ACCESS_SECRET.length < 32) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['JWT_ACCESS_SECRET'],
+          message: 'JWT_ACCESS_SECRET must be at least 32 characters in production',
+        });
+      }
+    }
+  })
+  .transform((val) => {
+    const defaultLogLevel =
+      val.NODE_ENV === 'test' ? 'silent' : val.NODE_ENV === 'production' ? 'info' : 'debug';
+
+    return {
+      NODE_ENV: val.NODE_ENV,
+      LOG_LEVEL: val.LOG_LEVEL ?? defaultLogLevel,
+      API_PORT: val.API_PORT,
+      WEB_URL: val.WEB_URL,
+      DATABASE_URL:
+        val.DATABASE_URL ??
+        'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
+      REDIS_URL: val.REDIS_URL ?? 'redis://localhost:6379',
+      JWT_ACCESS_SECRET: val.JWT_ACCESS_SECRET ?? 'dev_only_jwt_access_secret_min_32_chars',
+    };
+  });
+
+export type AppEnv = z.output<typeof envSchema>;
+
+export function parseEnv(source: Record<string, string | undefined> = process.env): AppEnv {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    const formatted = parsed.error.issues
+      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${formatted}`);
+  }
+  return parsed.data;
+}
+
+export const env: AppEnv = parseEnv();
