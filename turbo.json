@@ -8,6 +8,7 @@
     "API_PORT",
     "WEB_URL",
     "API_INTERNAL_URL",
+    "TRUST_PROXY",
     "DATABASE_URL",
     "REDIS_URL",
     "JWT_ACCESS_SECRET",

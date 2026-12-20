@@ -2,12 +2,20 @@ import { z } from 'zod';
 
 const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 
+function parseTrustProxy(raw: string | undefined): boolean | number {
+  if (!raw || raw === 'false' || raw === '0') return false;
+  if (raw === 'true') return true;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isNaN(parsed) || parsed < 0 ? false : parsed;
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     LOG_LEVEL: logLevelSchema.optional(),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_URL: z.string().url().default('http://localhost:3000'),
+    TRUST_PROXY: z.string().optional(),
     DATABASE_URL: z.string().min(1).optional(),
     REDIS_URL: z.string().min(1).optional(),
     JWT_ACCESS_SECRET: z.string().optional(),
@@ -46,6 +54,7 @@ const envSchema = z
       LOG_LEVEL: val.LOG_LEVEL ?? defaultLogLevel,
       API_PORT: val.API_PORT,
       WEB_URL: val.WEB_URL,
+      TRUST_PROXY: parseTrustProxy(val.TRUST_PROXY),
       DATABASE_URL:
         val.DATABASE_URL ??
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
