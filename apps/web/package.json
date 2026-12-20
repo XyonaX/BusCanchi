@@ -1,0 +1,18 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"No Web tests configured yet (FE-033)\""
+  },
+  "dependencies": {
+    "@canchi/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@canchi/config": "workspace:*"
+  }
+}

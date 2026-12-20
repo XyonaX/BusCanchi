@@ -1,0 +1,9 @@
+{
+  "extends": "@canchi/config/tsconfig/base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}
