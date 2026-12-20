@@ -135,10 +135,14 @@ describe('API bootstrap & health endpoints (BE-003)', () => {
       const app = createApp();
       const res = await request(app).get('/v1/health/ready');
 
+      expect(res.body).toMatchObject({
+        status: 'ready',
+        checks: {
+          database: { status: 'up' },
+          redis: { status: 'up' },
+        },
+      });
       expect(res.status).toBe(200);
-      expect(res.body.status).toBe('ready');
-      expect(res.body.checks.database.status).toBe('up');
-      expect(res.body.checks.redis.status).toBe('up');
     },
   );
 });

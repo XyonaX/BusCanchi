@@ -10,7 +10,6 @@ export function getRedisClient(): Redis {
       lazyConnect: true,
       connectTimeout: 3_000,
       maxRetriesPerRequest: 1,
-      enableOfflineQueue: false,
     });
     redisClient.on('error', () => {
       // Handled per-operation and readiness probe to prevent unhandled error crashes
@@ -19,14 +18,30 @@ export function getRedisClient(): Redis {
   return redisClient;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Redis health check timeout')), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function checkRedisHealth(): Promise<HealthProbeResult> {
   const start = performance.now();
   try {
     const client = getRedisClient();
     if (client.status === 'wait') {
-      await client.connect();
+      await withTimeout(client.connect(), 3_000);
     }
-    const reply = await client.ping();
+    const reply = await withTimeout(client.ping(), 3_000);
     return {
       ok: reply === 'PONG',
       latencyMs: Math.round(performance.now() - start),
