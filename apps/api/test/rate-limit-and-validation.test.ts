@@ -1,4 +1,4 @@
-import {
+﻿import {
   cursorPaginationQuerySchema,
   paginationQuerySchema,
   uuidParamSchema,
@@ -7,14 +7,14 @@ import {
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createApp } from './app';
-import { closeRedisClient, getRedisClient } from './config/redis';
+import { createApp } from '../src/app';
+import { closeRedisClient, getRedisClient } from '../src/config/redis';
 import {
   createRateLimiter,
   InMemoryRateLimitStore,
   RedisRateLimitStore,
   type RateLimitStore,
-} from './shared/middlewares/rate-limit';
+} from '../src/shared/middlewares/rate-limit';
 import {
   getValidatedBody,
   getValidatedParams,
@@ -22,14 +22,14 @@ import {
   validateBody,
   validateParams,
   validateQuery,
-} from './shared/middlewares/validate';
+} from '../src/shared/middlewares/validate';
 import {
   buildCursorPaginatedResponse,
   buildPaginatedResponse,
   sendData,
   toPrismaCursorArgs,
   toPrismaSkipTake,
-} from './shared/pagination/pagination';
+} from '../src/shared/pagination/pagination';
 
 const runRedisLiveTests = process.env.CI === 'true' || process.env.TEST_WITH_REDIS === 'true';
 
@@ -169,6 +169,7 @@ describe('Differentiated sliding-window rate limiting & Retry-After (BE-005)', (
     const store = new InMemoryRateLimitStore(() => currentNow);
 
     const app = createApp({
+      authService: false,
       rateLimitStore: store,
       rateLimitOverrides: {
         authMax: 2,
@@ -286,6 +287,7 @@ describe.runIf(runRedisLiveTests)('Redis Lua sliding-window live integration (BE
     await redis.del(`rl:auth:${uniqueIp}`);
 
     const app = createApp({
+      authService: false,
       rateLimitStore: new RedisRateLimitStore(),
       rateLimitOverrides: { authMax: 3 },
       configureRoutes: (expressApp) => {

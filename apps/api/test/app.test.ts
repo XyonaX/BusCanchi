@@ -1,13 +1,13 @@
-import { Writable } from 'node:stream';
+﻿import { Writable } from 'node:stream';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createApp } from './app';
-import { closeDatabasePool } from './config/database';
-import { parseEnv } from './config/env';
-import { createLogger } from './config/logger';
-import { closeRedisClient } from './config/redis';
-import { AppError } from './shared/errors/app-error';
+import { createApp } from '../src/app';
+import { closeDatabasePool } from '../src/config/database';
+import { parseEnv } from '../src/config/env';
+import { createLogger } from '../src/config/logger';
+import { closeRedisClient } from '../src/config/redis';
+import { AppError } from '../src/shared/errors/app-error';
 
 function createPrismaError(code: string, meta?: Record<string, unknown>): Error {
   const err = new Error(`Simulated Prisma error ${code}`) as Error & {
