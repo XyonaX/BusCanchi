@@ -7,6 +7,6 @@
       "@canchi/shared": ["../../packages/shared/src/index.ts"]
     }
   },
-  "include": ["src", "vitest.config.ts"],
+  "include": ["src", "prisma", "vitest.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

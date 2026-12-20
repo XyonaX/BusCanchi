@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlatformRole {
+  PLAYER
+  PLATFORM_ADMIN
+}
+
+enum VenueRole {
+  OWNER
+  MANAGER
+  RECEPTIONIST
+}
+
+enum OrganizationStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum VenueStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SportType {
+  PADEL
+  FUTBOL_5
+  FUTBOL_7
+  FUTBOL_9
+  FUTBOL_11
+}
+
+enum SurfaceType {
+  SINTETICO
+  CESPED_NATURAL
+  CEMENTO
+  BLINDEX
+  CRISTAL
+  PARQUET
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  BLOCKED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  EXPIRED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  MERCADO_PAGO
+  CLUB_MANUAL
+}
+
+enum PaymentMethod {
+  MERCADO_PAGO
+  CASH
+  TRANSFER
+  CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model User {
+  id                     String    @id @default(uuid()) @db.Uuid
+  email                  String    @unique
+  passwordHash           String?
+  googleId               String?   @unique
+  fullName               String
+  phone                  String?
+  platformRole           PlatformRole @default(PLAYER)
+  emailVerified          Boolean   @default(false)
+  emailVerifyTokenHash   String?
+  emailVerifyExpiresAt   DateTime? @db.Timestamptz(3)
+  passwordResetTokenHash String?
+  passwordResetExpiresAt DateTime? @db.Timestamptz(3)
+  emailNotifications     Boolean   @default(true)
+  pushNotifications      Boolean   @default(true)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+
+  refreshTokens      RefreshToken[]
+  ownedOrganizations Organization[]     @relation("OrganizationOwner")
+  venueMemberships   VenueMember[]      @relation("VenueMemberUser")
+  invitedMembers     VenueMember[]      @relation("VenueMemberInviter")
+  playerBookings     Booking[]          @relation("BookingPlayer")
+  createdBookings    Booking[]          @relation("BookingCreator")
+  recordedPayments   Payment[]          @relation("PaymentRecorder")
+  pushSubscriptions  PushSubscription[]
+  auditLogs          AuditLog[]
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  tokenHash         String    @unique
+  familyId          String    @db.Uuid
+  replacedByTokenId String?   @db.Uuid
+  userAgent         String?
+  ipAddress         String?
+  expiresAt         DateTime  @db.Timestamptz(3)
+  revokedAt         DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model Organization {
+  id        String             @id @default(uuid()) @db.Uuid
+  name      String
+  legalName String?
+  cuit      String             @unique
+  ownerId   String             @db.Uuid
+  status    OrganizationStatus @default(APPROVED)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
+
+  owner     User          @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  venues    Venue[]
+  members   VenueMember[]
+  auditLogs AuditLog[]
+
+  @@index([ownerId])
+}
+
+model Venue {
+  id                String                                  @id @default(uuid()) @db.Uuid
+  organizationId    String                                  @db.Uuid
+  slug              String                                  @unique
+  name              String
+  description       String?
+  province          String
+  city              String
+  neighborhood      String?
+  address           String
+  whatsappPhone     String?
+  latitude          Float
+  longitude         Float
+  location          Unsupported("geography(Point, 4326)")
+  amenities         String[]                                @default([])
+  depositPercent    Int                                     @default(30)
+  cancelNoticeHours Int                                     @default(6)
+  status            VenueStatus                             @default(PENDING_REVIEW)
+  rejectionReason   String?
+  approvedAt        DateTime?                               @db.Timestamptz(3)
+  createdAt         DateTime                                @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                                @updatedAt @db.Timestamptz(3)
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members        VenueMember[]
+  photos         VenuePhoto[]
+  operatingHours OperatingHours[]
+  courts         Court[]
+  auditLogs      AuditLog[]
+
+  @@index([organizationId])
+  @@index([status, province, city])
+}
+
+model VenueMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  venueId        String?   @db.Uuid
+  userId         String    @db.Uuid
+  role           VenueRole
+  invitedById    String?   @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  venue        Venue?       @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  user         User         @relation("VenueMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("VenueMemberInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, venueId])
+  @@index([organizationId, userId])
+  @@index([venueId])
+  @@index([invitedById])
+}
+
+model VenuePhoto {
+  id        String   @id @default(uuid()) @db.Uuid
+  venueId   String   @db.Uuid
+  thumbKey  String
+  cardKey   String
+  fullKey   String
+  altText   String?
+  sortOrder Int      @default(0)
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, sortOrder])
+}
+
+model OperatingHours {
+  id            String  @id @default(uuid()) @db.Uuid
+  venueId       String  @db.Uuid
+  dayOfWeek     Int
+  openTime      String
+  closeTime     String
+  closesNextDay Boolean @default(false)
+  isClosed      Boolean @default(false)
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, dayOfWeek])
+  @@index([venueId])
+}
+
+model Court {
+  id              String      @id @default(uuid()) @db.Uuid
+  venueId         String      @db.Uuid
+  name            String
+  sport           SportType
+  surface         SurfaceType
+  isIndoor        Boolean     @default(false)
+  hasLighting     Boolean     @default(true)
+  slotDurationMin Int         @default(60)
+  basePriceCents  Int
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+
+  venue        Venue         @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  pricingRules PricingRule[]
+  bookings     Booking[]
+
+  @@index([venueId, isActive])
+  @@index([sport, isActive])
+}
+
+model PricingRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  courtId    String   @db.Uuid
+  name       String?
+  dayOfWeek  Int
+  startTime  String
+  endTime    String
+  priceCents Int
+  priority   Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  court Court @relation(fields: [courtId], references: [id], onDelete: Cascade)
+
+  @@index([courtId, dayOfWeek, isActive])
+}
+
+model Booking {
+  id                 String        @id @default(uuid()) @db.Uuid
+  code               String        @unique
+  courtId            String        @db.Uuid
+  playerId           String?       @db.Uuid
+  createdByUserId    String?       @db.Uuid
+  guestName          String?
+  guestPhone         String?
+  notes              String?
+  startsAt           DateTime      @db.Timestamptz(3)
+  endsAt             DateTime      @db.Timestamptz(3)
+  source             BookingSource @default(ONLINE)
+  status             BookingStatus @default(PENDING_PAYMENT)
+  payFullOnline      Boolean       @default(false)
+  totalPriceCents    Int           @default(0)
+  depositAmountCents Int           @default(0)
+  paidOnlineCents    Int           @default(0)
+  paidAtClubCents    Int           @default(0)
+  expiresAt          DateTime?     @db.Timestamptz(3)
+  cancelledAt        DateTime?     @db.Timestamptz(3)
+  cancelReason       String?
+  reminderSentAt     DateTime?     @db.Timestamptz(3)
+  receiptPdfKey      String?
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  court     Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  player    User?     @relation("BookingPlayer", fields: [playerId], references: [id], onDelete: SetNull)
+  createdBy User?     @relation("BookingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  payments  Payment[]
+
+  @@index([courtId, startsAt])
+  @@index([playerId, startsAt])
+  @@index([createdByUserId])
+  @@index([status, expiresAt])
+  @@index([status, startsAt, reminderSentAt])
+}
+
+model Payment {
+  id                   String          @id @default(uuid()) @db.Uuid
+  bookingId            String          @db.Uuid
+  recordedByUserId     String?         @db.Uuid
+  provider             PaymentProvider
+  method               PaymentMethod
+  externalPaymentId    String?         @unique
+  externalPreferenceId String?
+  amountCents          Int
+  isRefund             Boolean         @default(false)
+  status               PaymentStatus   @default(PENDING)
+  rawPayload           Json?
+  paidAt               DateTime?       @db.Timestamptz(3)
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @db.Timestamptz(3)
+
+  booking    Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("PaymentRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@index([recordedByUserId])
+  @@index([status, paidAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  actorId        String?  @db.Uuid
+  organizationId String?  @db.Uuid
+  venueId        String?  @db.Uuid
+  entityType     String
+  entityId       String
+  action         String
+  previousState  Json?
+  newState       Json?
+  reason         String?
+  ipAddress      String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  actor        User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  venue        Venue?        @relation(fields: [venueId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([organizationId])
+  @@index([venueId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
