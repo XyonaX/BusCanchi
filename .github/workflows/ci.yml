@@ -82,6 +82,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate Prisma Client
+        if: hashFiles('apps/api/prisma/schema.prisma') != ''
+        run: pnpm --filter api db:generate
+
       - name: Lint
         run: pnpm lint
 
@@ -153,6 +157,10 @@ jobs:
       - name: Run Prisma migrations
         if: hashFiles('apps/api/prisma/schema.prisma') != ''
         run: pnpm --filter api exec prisma migrate deploy
+
+      - name: Generate Prisma Client
+        if: hashFiles('apps/api/prisma/schema.prisma') != ''
+        run: pnpm --filter api db:generate
 
       - name: Run API tests
         run: pnpm turbo run test --filter=api

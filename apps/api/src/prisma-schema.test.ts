@@ -1,0 +1,223 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import * as SharedEnums from '@canchi/shared';
+import {
+  BookingSource as PrismaBookingSource,
+  BookingStatus as PrismaBookingStatus,
+  OrganizationStatus as PrismaOrganizationStatus,
+  PaymentMethod as PrismaPaymentMethod,
+  PaymentProvider as PrismaPaymentProvider,
+  PaymentStatus as PrismaPaymentStatus,
+  PlatformRole as PrismaPlatformRole,
+  Prisma,
+  SportType as PrismaSportType,
+  SurfaceType as PrismaSurfaceType,
+  VenueRole as PrismaVenueRole,
+  VenueStatus as PrismaVenueStatus,
+} from '@prisma/client';
+import request from 'supertest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { seedDatabase } from '../prisma/seed';
+import { createApp } from './app';
+import { closePrismaClient, getPrismaClient } from './config/prisma';
+
+const runDbTests = process.env.CI === 'true' || process.env.TEST_WITH_POSTGIS === 'true';
+
+describe('Prisma 6 schema, enum parity & PostGIS migration contract (BE-004)', () => {
+  it('keeps @canchi/shared enums strictly aligned with generated @prisma/client enums', () => {
+    expect(Object.values(SharedEnums.SportType).sort()).toEqual(
+      Object.values(PrismaSportType).sort(),
+    );
+    expect(Object.values(SharedEnums.SurfaceType).sort()).toEqual(
+      Object.values(PrismaSurfaceType).sort(),
+    );
+    expect(Object.values(SharedEnums.BookingStatus).sort()).toEqual(
+      Object.values(PrismaBookingStatus).sort(),
+    );
+    expect(Object.values(SharedEnums.BookingSource).sort()).toEqual(
+      Object.values(PrismaBookingSource).sort(),
+    );
+    expect(Object.values(SharedEnums.PlatformRole).sort()).toEqual(
+      Object.values(PrismaPlatformRole).sort(),
+    );
+    expect(Object.values(SharedEnums.VenueRole).sort()).toEqual(
+      Object.values(PrismaVenueRole).sort(),
+    );
+    expect(Object.values(SharedEnums.OrganizationStatus).sort()).toEqual(
+      Object.values(PrismaOrganizationStatus).sort(),
+    );
+    expect(Object.values(SharedEnums.VenueStatus).sort()).toEqual(
+      Object.values(PrismaVenueStatus).sort(),
+    );
+    expect(Object.values(SharedEnums.PaymentProvider).sort()).toEqual(
+      Object.values(PrismaPaymentProvider).sort(),
+    );
+    expect(Object.values(SharedEnums.PaymentMethod).sort()).toEqual(
+      Object.values(PrismaPaymentMethod).sort(),
+    );
+    expect(Object.values(SharedEnums.PaymentStatus).sort()).toEqual(
+      Object.values(PrismaPaymentStatus).sort(),
+    );
+  });
+
+  it('includes postgis, btree_gist, GIST index, and booking_no_overlap_active EXCLUDE constraint in initial migration', () => {
+    const migrationPath = path.resolve(
+      __dirname,
+      '../prisma/migrations/20261220153000_init_postgis_and_core_schema/migration.sql',
+    );
+    const sql = fs.readFileSync(migrationPath, 'utf-8');
+
+    expect(sql).toContain('CREATE EXTENSION IF NOT EXISTS "postgis"');
+    expect(sql).toContain('CREATE EXTENSION IF NOT EXISTS "btree_gist"');
+    expect(sql).toContain('"location" geography(Point, 4326) NOT NULL');
+    expect(sql).toContain(
+      'CREATE INDEX "Venue_location_gist_idx" ON "Venue" USING GIST ("location")',
+    );
+    expect(sql).toContain('ADD CONSTRAINT "booking_no_overlap_active"');
+    expect(sql).toContain('EXCLUDE USING gist');
+  });
+
+  it('maps PostgreSQL booking_no_overlap_active (23P01) constraint errors to 409 booking_slot_conflict', async () => {
+    const app = createApp({
+      configureRoutes: (expressApp) => {
+        expressApp.post('/test/overlap-error', () => {
+          throw new Error(
+            'conflicting key value violates exclusion constraint "booking_no_overlap_active" (SQLSTATE 23P01)',
+          );
+        });
+      },
+    });
+
+    const res = await request(app).post('/test/overlap-error');
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      error: {
+        code: 'booking_slot_conflict',
+        message: 'The selected court time slot overlaps with an active booking',
+      },
+    });
+  });
+});
+
+describe.runIf(runDbTests)(
+  'PostGIS, seedDatabase & EXCLUDE constraint live integration (BE-004)',
+  () => {
+    afterAll(async () => {
+      await closePrismaClient();
+    });
+
+    it('seeds realistic multi-province dataset idempotently and supports PostGIS ST_DWithin search', async () => {
+      const prisma = getPrismaClient();
+
+      const firstRun = await seedDatabase(prisma);
+      const secondRun = await seedDatabase(prisma);
+
+      expect(firstRun.venuesCount).toBe(3);
+      expect(secondRun.courtsCount).toBe(7);
+
+      const nearbyCaba = await prisma.$queryRaw<
+        Array<{ slug: string; province: string; distanceMeters: number }>
+      >(Prisma.sql`
+      SELECT
+        v."slug",
+        v."province",
+        ROUND(
+          ST_Distance(
+            v."location",
+            ST_SetSRID(ST_MakePoint(${-58.43}, ${-34.588}), 4326)::geography
+          )
+        )::int AS "distanceMeters"
+      FROM "Venue" v
+      WHERE v."status" = 'APPROVED'::"VenueStatus"
+        AND ST_DWithin(
+          v."location",
+          ST_SetSRID(ST_MakePoint(${-58.43}, ${-34.588}), 4326)::geography,
+          ${10_000}
+        )
+      ORDER BY "distanceMeters" ASC;
+    `);
+
+      expect(nearbyCaba.map((v) => v.slug)).toEqual(['el-galpon-palermo', 'el-galpon-caballito']);
+      expect(nearbyCaba[0]!.distanceMeters).toBeLessThan(nearbyCaba[1]!.distanceMeters);
+    });
+
+    it('enforces booking_no_overlap_active on overlapping active slots while allowing adjacent and cancelled slots', async () => {
+      const prisma = getPrismaClient();
+      const court = await prisma.court.findFirstOrThrow({
+        where: { sport: PrismaSportType.PADEL },
+      });
+      const player = await prisma.user.findUniqueOrThrow({
+        where: { email: 'martin.gomez@email.com' },
+      });
+
+      await prisma.booking.deleteMany({
+        where: { code: { in: ['CAN-TEST-1', 'CAN-TEST-2', 'CAN-TEST-3', 'CAN-TEST-4'] } },
+      });
+
+      const first = await prisma.booking.create({
+        data: {
+          code: 'CAN-TEST-1',
+          courtId: court.id,
+          playerId: player.id,
+          startsAt: new Date('2027-02-10T22:00:00.000Z'),
+          endsAt: new Date('2027-02-10T23:30:00.000Z'),
+          status: PrismaBookingStatus.CONFIRMED,
+          totalPriceCents: 3600000,
+          depositAmountCents: 1080000,
+          paidOnlineCents: 1080000,
+        },
+      });
+
+      // Overlapping active booking (22:30 - 00:00) MUST fail due to EXCLUDE USING gist
+      await expect(
+        prisma.booking.create({
+          data: {
+            code: 'CAN-TEST-2',
+            courtId: court.id,
+            playerId: player.id,
+            startsAt: new Date('2027-02-10T22:30:00.000Z'),
+            endsAt: new Date('2027-02-11T00:00:00.000Z'),
+            status: PrismaBookingStatus.PENDING_PAYMENT,
+            totalPriceCents: 3600000,
+            depositAmountCents: 1080000,
+          },
+        }),
+      ).rejects.toThrow(/booking_no_overlap_active/);
+
+      // Adjacent half-open slot [23:30, 01:00) MUST succeed
+      const adjacent = await prisma.booking.create({
+        data: {
+          code: 'CAN-TEST-3',
+          courtId: court.id,
+          playerId: player.id,
+          startsAt: new Date('2027-02-10T23:30:00.000Z'),
+          endsAt: new Date('2027-02-11T01:00:00.000Z'),
+          status: PrismaBookingStatus.CONFIRMED,
+          totalPriceCents: 3600000,
+          depositAmountCents: 1080000,
+        },
+      });
+      expect(adjacent.code).toBe('CAN-TEST-3');
+
+      // Once first booking is CANCELLED, the same slot [22:00, 23:30) becomes bookable again
+      await prisma.booking.update({
+        where: { id: first.id },
+        data: { status: PrismaBookingStatus.CANCELLED, cancelledAt: new Date() },
+      });
+
+      const rebooked = await prisma.booking.create({
+        data: {
+          code: 'CAN-TEST-4',
+          courtId: court.id,
+          playerId: player.id,
+          startsAt: new Date('2027-02-10T22:00:00.000Z'),
+          endsAt: new Date('2027-02-10T23:30:00.000Z'),
+          status: PrismaBookingStatus.PENDING_PAYMENT,
+          totalPriceCents: 3600000,
+          depositAmountCents: 1080000,
+        },
+      });
+      expect(rebooked.code).toBe('CAN-TEST-4');
+    });
+  },
+);

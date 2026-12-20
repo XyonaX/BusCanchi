@@ -16,6 +16,13 @@ function isPrismaKnownRequestError(err: unknown): err is PrismaLikeKnownRequestE
   );
 }
 
+function isBookingOverlapConstraintError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.message.includes('booking_no_overlap_active') || err.message.includes('23P01'))
+  );
+}
+
 function isBodyParserSyntaxError(err: unknown): err is SyntaxError & { status?: number } {
   return (
     err instanceof SyntaxError &&
@@ -72,6 +79,16 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
       },
     };
     res.status(400).json(body);
+    return;
+  }
+
+  if (isBookingOverlapConstraintError(err)) {
+    res.status(409).json({
+      error: {
+        code: 'booking_slot_conflict',
+        message: 'The selected court time slot overlaps with an active booking',
+      },
+    } satisfies ErrorResponseBody);
     return;
   }
 
