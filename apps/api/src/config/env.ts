@@ -19,6 +19,9 @@ const envSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     REDIS_URL: z.string().min(1).optional(),
     JWT_ACCESS_SECRET: z.string().optional(),
+    JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    COOKIE_SECURE: z.enum(['true', 'false']).optional(),
     SMTP_HOST: z.string().min(1).default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     SMTP_SECURE: z
@@ -69,6 +72,12 @@ const envSchema = z
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
       REDIS_URL: val.REDIS_URL ?? 'redis://localhost:6379',
       JWT_ACCESS_SECRET: val.JWT_ACCESS_SECRET ?? 'dev_only_jwt_access_secret_min_32_chars',
+      JWT_ACCESS_EXPIRES_IN: val.JWT_ACCESS_EXPIRES_IN,
+      REFRESH_TOKEN_TTL_DAYS: val.REFRESH_TOKEN_TTL_DAYS,
+      COOKIE_SECURE:
+        val.COOKIE_SECURE !== undefined
+          ? val.COOKIE_SECURE === 'true'
+          : val.NODE_ENV === 'production',
       SMTP_HOST: val.SMTP_HOST,
       SMTP_PORT: val.SMTP_PORT,
       SMTP_SECURE: val.SMTP_SECURE,

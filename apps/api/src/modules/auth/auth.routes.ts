@@ -1,5 +1,11 @@
-import { registerSchema, resendVerificationSchema, verifyEmailSchema } from '@canchi/shared';
+import {
+  loginSchema,
+  registerSchema,
+  resendVerificationSchema,
+  verifyEmailSchema,
+} from '@canchi/shared';
 import { Router } from 'express';
+import { requireAuth } from '../../shared/middlewares/require-auth';
 import { validateBody } from '../../shared/middlewares/validate';
 import type { AuthController } from './auth.controller';
 
@@ -13,6 +19,10 @@ export function createAuthRouter(controller: AuthController): Router {
     validateBody(resendVerificationSchema),
     controller.resendVerification,
   );
+  router.post('/login', validateBody(loginSchema), controller.login);
+  router.post('/refresh', controller.refresh);
+  router.post('/logout', controller.logout);
+  router.get('/me', requireAuth, controller.me);
 
   return router;
 }

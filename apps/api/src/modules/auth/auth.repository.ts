@@ -27,7 +27,37 @@ export interface CreateAuthUserInput {
   emailVerifyExpiresAt: Date;
 }
 
+export interface RefreshTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  familyId: string;
+  replacedByTokenId: string | null;
+  userAgent: string | null;
+  ipAddress: string | null;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface CreateRefreshTokenInput {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  familyId: string;
+  userAgent?: string;
+  ipAddress?: string;
+  expiresAt: Date;
+}
+
+export interface RotateRefreshTokenInput {
+  currentTokenId: string;
+  revokedAt: Date;
+  newToken: CreateRefreshTokenInput;
+}
+
 export interface AuthRepository {
+  findById(userId: string): Promise<AuthUserRecord | null>;
   findByEmail(email: string): Promise<AuthUserRecord | null>;
   findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null>;
   createUser(input: CreateAuthUserInput): Promise<AuthUserRecord>;
@@ -37,6 +67,12 @@ export interface AuthRepository {
     tokenHash: string,
     expiresAt: Date,
   ): Promise<AuthUserRecord>;
+  createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord>;
+  findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
+  rotateRefreshToken(input: RotateRefreshTokenInput): Promise<RefreshTokenRecord | null>;
+  revokeRefreshTokenById(tokenId: string, revokedAt: Date): Promise<void>;
+  revokeRefreshTokenFamily(familyId: string, revokedAt: Date): Promise<void>;
+  revokeAllUserRefreshTokens(userId: string, revokedAt: Date): Promise<void>;
 }
 
 export class PrismaAuthRepository implements AuthRepository {
@@ -44,6 +80,12 @@ export class PrismaAuthRepository implements AuthRepository {
 
   constructor(prisma: PrismaClient = getPrismaClient()) {
     this.prisma = prisma;
+  }
+
+  async findById(userId: string): Promise<AuthUserRecord | null> {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+    });
   }
 
   async findByEmail(email: string): Promise<AuthUserRecord | null> {
@@ -112,10 +154,96 @@ export class PrismaAuthRepository implements AuthRepository {
       },
     });
   }
+
+  async createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord> {
+    return this.prisma.refreshToken.create({
+      data: {
+        id: input.id,
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        familyId: input.familyId,
+        userAgent: input.userAgent ?? null,
+        ipAddress: input.ipAddress ?? null,
+        expiresAt: input.expiresAt,
+      },
+    });
+  }
+
+  async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null> {
+    return this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+    });
+  }
+
+  async rotateRefreshToken(input: RotateRefreshTokenInput): Promise<RefreshTokenRecord | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.refreshToken.updateMany({
+        where: {
+          id: input.currentTokenId,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: input.revokedAt,
+          replacedByTokenId: input.newToken.id,
+        },
+      });
+
+      if (updated.count === 0) {
+        await tx.refreshToken.updateMany({
+          where: {
+            familyId: input.newToken.familyId,
+            revokedAt: null,
+          },
+          data: {
+            revokedAt: input.revokedAt,
+          },
+        });
+        return null;
+      }
+
+      return tx.refreshToken.create({
+        data: {
+          id: input.newToken.id,
+          userId: input.newToken.userId,
+          tokenHash: input.newToken.tokenHash,
+          familyId: input.newToken.familyId,
+          userAgent: input.newToken.userAgent ?? null,
+          ipAddress: input.newToken.ipAddress ?? null,
+          expiresAt: input.newToken.expiresAt,
+        },
+      });
+    });
+  }
+
+  async revokeRefreshTokenById(tokenId: string, revokedAt: Date): Promise<void> {
+    await this.prisma.refreshToken.updateMany({
+      where: { id: tokenId, revokedAt: null },
+      data: { revokedAt },
+    });
+  }
+
+  async revokeRefreshTokenFamily(familyId: string, revokedAt: Date): Promise<void> {
+    await this.prisma.refreshToken.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt },
+    });
+  }
+
+  async revokeAllUserRefreshTokens(userId: string, revokedAt: Date): Promise<void> {
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt },
+    });
+  }
 }
 
 export class InMemoryAuthRepository implements AuthRepository {
   private readonly users = new Map<string, AuthUserRecord>();
+  private readonly refreshTokens = new Map<string, RefreshTokenRecord>();
+
+  async findById(userId: string): Promise<AuthUserRecord | null> {
+    return this.users.get(userId) ?? null;
+  }
 
   async findByEmail(email: string): Promise<AuthUserRecord | null> {
     for (const user of this.users.values()) {
@@ -193,5 +321,68 @@ export class InMemoryAuthRepository implements AuthRepository {
     };
     this.users.set(userId, updated);
     return updated;
+  }
+
+  async createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord> {
+    const record: RefreshTokenRecord = {
+      id: input.id,
+      userId: input.userId,
+      tokenHash: input.tokenHash,
+      familyId: input.familyId,
+      replacedByTokenId: null,
+      userAgent: input.userAgent ?? null,
+      ipAddress: input.ipAddress ?? null,
+      expiresAt: input.expiresAt,
+      revokedAt: null,
+      createdAt: new Date(),
+    };
+    this.refreshTokens.set(record.id, record);
+    return record;
+  }
+
+  async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null> {
+    for (const rt of this.refreshTokens.values()) {
+      if (rt.tokenHash === tokenHash) return rt;
+    }
+    return null;
+  }
+
+  async rotateRefreshToken(input: RotateRefreshTokenInput): Promise<RefreshTokenRecord | null> {
+    const current = this.refreshTokens.get(input.currentTokenId);
+    if (!current || current.revokedAt !== null) {
+      await this.revokeRefreshTokenFamily(input.newToken.familyId, input.revokedAt);
+      return null;
+    }
+
+    this.refreshTokens.set(current.id, {
+      ...current,
+      revokedAt: input.revokedAt,
+      replacedByTokenId: input.newToken.id,
+    });
+
+    return this.createRefreshToken(input.newToken);
+  }
+
+  async revokeRefreshTokenById(tokenId: string, revokedAt: Date): Promise<void> {
+    const current = this.refreshTokens.get(tokenId);
+    if (current && current.revokedAt === null) {
+      this.refreshTokens.set(tokenId, { ...current, revokedAt });
+    }
+  }
+
+  async revokeRefreshTokenFamily(familyId: string, revokedAt: Date): Promise<void> {
+    for (const [id, rt] of this.refreshTokens.entries()) {
+      if (rt.familyId === familyId && rt.revokedAt === null) {
+        this.refreshTokens.set(id, { ...rt, revokedAt });
+      }
+    }
+  }
+
+  async revokeAllUserRefreshTokens(userId: string, revokedAt: Date): Promise<void> {
+    for (const [id, rt] of this.refreshTokens.entries()) {
+      if (rt.userId === userId && rt.revokedAt === null) {
+        this.refreshTokens.set(id, { ...rt, revokedAt });
+      }
+    }
   }
 }

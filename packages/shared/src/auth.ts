@@ -49,6 +49,13 @@ export const resendVerificationSchema = z.object({
 
 export type ResendVerificationInput = z.output<typeof resendVerificationSchema>;
 
+export const loginSchema = z.object({
+  email: normalizedEmailSchema,
+  password: z.string().min(1, 'Password is required').max(128, 'Invalid password'),
+});
+
+export type LoginInput = z.output<typeof loginSchema>;
+
 export interface PublicUserDto {
   id: string;
   email: string;
@@ -57,4 +64,10 @@ export interface PublicUserDto {
   platformRole: PlatformRole;
   emailVerified: boolean;
   createdAt: string;
+}
+
+export interface AuthSessionDto {
+  accessToken: string;
+  expiresIn: number;
+  user: PublicUserDto;
 }
