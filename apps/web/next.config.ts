@@ -1,13 +1,27 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
+import { buildSecurityHeaders } from './src/config/security-headers';
+import { buildApiRewrites, resolveApiInternalUrl } from './src/config/server-env';
 
 const extraMediaHost = process.env.NEXT_PUBLIC_MEDIA_HOSTNAME;
+const isProduction = process.env.NODE_ENV === 'production';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   transpilePackages: ['@canchi/shared'],
   turbopack: {
     root: path.resolve(__dirname, '../..'),
+  },
+  async rewrites() {
+    const apiBaseUrl = resolveApiInternalUrl(process.env);
+    return buildApiRewrites(apiBaseUrl);
+  },
+  async headers() {
+    return buildSecurityHeaders({
+      isProduction,
+      extraMediaHost,
+    });
   },
   images: {
     remotePatterns: [
