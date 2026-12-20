@@ -111,3 +111,53 @@
     }
   }
 }
+
+@keyframes canchi-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canchi-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@layer utilities {
+  .animate-fade-up {
+    animation: canchi-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-delay-100 {
+    animation-delay: 100ms;
+  }
+
+  .animate-delay-200 {
+    animation-delay: 200ms;
+  }
+
+  .animate-delay-300 {
+    animation-delay: 300ms;
+  }
+
+  .animate-float-slow {
+    animation: canchi-float 6s ease-in-out infinite;
+  }
+
+  .bg-court-grid {
+    background-image:
+      linear-gradient(to right, rgba(4, 120, 87, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(4, 120, 87, 0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
