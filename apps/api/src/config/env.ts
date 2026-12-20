@@ -19,6 +19,15 @@ const envSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     REDIS_URL: z.string().min(1).optional(),
     JWT_ACCESS_SECRET: z.string().optional(),
+    SMTP_HOST: z.string().min(1).default('localhost'),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
+    EMAIL_FROM: z.string().min(1).default('Canchi <no-reply@canchi.local>'),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV === 'production') {
@@ -60,6 +69,12 @@ const envSchema = z
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
       REDIS_URL: val.REDIS_URL ?? 'redis://localhost:6379',
       JWT_ACCESS_SECRET: val.JWT_ACCESS_SECRET ?? 'dev_only_jwt_access_secret_min_32_chars',
+      SMTP_HOST: val.SMTP_HOST,
+      SMTP_PORT: val.SMTP_PORT,
+      SMTP_SECURE: val.SMTP_SECURE,
+      SMTP_USER: val.SMTP_USER || undefined,
+      SMTP_PASS: val.SMTP_PASS || undefined,
+      EMAIL_FROM: val.EMAIL_FROM,
     };
   });
 

@@ -5,6 +5,14 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { env } from './config/env';
 import { createHttpLogger, logger as defaultLogger } from './config/logger';
+import { createAuthController } from './modules/auth/auth.controller';
+import { PrismaAuthRepository } from './modules/auth/auth.repository';
+import { createAuthRouter } from './modules/auth/auth.routes';
+import { AuthService } from './modules/auth/auth.service';
+import {
+  NodemailerAuthEmailDispatcher,
+  NoopAuthEmailDispatcher,
+} from './modules/auth/email.dispatcher';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import {
@@ -20,6 +28,7 @@ export interface CreateAppOptions {
   logger?: Logger;
   corsOrigins?: string[];
   healthDeps?: HealthDependencies;
+  authService?: AuthService | false;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
     authMax?: number;
@@ -62,6 +71,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
   }
 
   app.use('/v1/health', createHealthRouter(options.healthDeps));
+
+  if (options.authService !== false) {
+    const activeAuthService =
+      options.authService ??
+      new AuthService(
+        new PrismaAuthRepository(),
+        env.NODE_ENV === 'test'
+          ? new NoopAuthEmailDispatcher()
+          : new NodemailerAuthEmailDispatcher(),
+      );
+
+    app.use('/v1/auth', createAuthRouter(createAuthController(activeAuthService)));
+  }
 
   if (options.configureRoutes) {
     options.configureRoutes(app);

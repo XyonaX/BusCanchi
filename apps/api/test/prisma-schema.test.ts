@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import path from 'node:path';
 import * as SharedEnums from '@canchi/shared';
 import {
@@ -18,8 +18,8 @@ import {
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { seedDatabase } from '../prisma/seed';
-import { createApp } from './app';
-import { closePrismaClient, getPrismaClient } from './config/prisma';
+import { createApp } from '../src/app';
+import { closePrismaClient, getPrismaClient } from '../src/config/prisma';
 
 const runDbTests = process.env.CI === 'true' || process.env.TEST_WITH_POSTGIS === 'true';
 

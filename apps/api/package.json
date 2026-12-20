@@ -22,11 +22,13 @@
   "dependencies": {
     "@canchi/shared": "workspace:*",
     "@prisma/client": "^6.6.0",
+    "argon2": "^0.45.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "helmet": "^8.1.0",
     "ioredis": "^5.6.0",
+    "nodemailer": "^10.6.8",
     "pg": "^8.14.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
