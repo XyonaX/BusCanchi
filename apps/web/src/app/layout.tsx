@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { AuthProvider } from '@/lib/auth-context';
 import '../styles/globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -29,7 +30,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="es-AR" className={`${plusJakartaSans.variable} ${inter.variable}`}>
-      <body className="bg-surface-canvas font-sans text-text-primary antialiased">{children}</body>
+      <body className="bg-surface-canvas font-sans text-text-primary antialiased">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }
