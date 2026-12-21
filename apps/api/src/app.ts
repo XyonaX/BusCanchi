@@ -22,6 +22,10 @@ import { createOrganizationsController } from './modules/organizations/organizat
 import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
 import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
 import { OrganizationsService } from './modules/organizations/organizations.service';
+import { createSearchController } from './modules/search/search.controller';
+import { PrismaSearchRepository } from './modules/search/search.repository';
+import { createSearchRouter } from './modules/search/search.routes';
+import { SearchService } from './modules/search/search.service';
 import { createVenuesController } from './modules/venues/venues.controller';
 import { PrismaVenuesRepository } from './modules/venues/venues.repository';
 import { createVenuesRouter } from './modules/venues/venues.routes';
@@ -48,6 +52,7 @@ export interface CreateAppOptions {
   corsOrigins?: string[];
   healthDeps?: HealthDependencies;
   authService?: AuthService | false;
+  searchService?: SearchService | false;
   organizationsService?: OrganizationsService | false;
   venuesService?: VenuesService | false;
   courtsService?: CourtsService | false;
@@ -107,6 +112,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
       );
 
     app.use('/v1/auth', createAuthRouter(createAuthController(activeAuthService)));
+  }
+
+  if (options.searchService !== false) {
+    const activeSearchService =
+      options.searchService ?? new SearchService(new PrismaSearchRepository());
+    app.use('/v1/search', createSearchRouter(createSearchController(activeSearchService)));
   }
 
   const shouldMountDomainRoutes =

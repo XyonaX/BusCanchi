@@ -1,4 +1,4 @@
-﻿import {
+import {
   cursorPaginationQuerySchema,
   paginationQuerySchema,
   uuidParamSchema,
@@ -170,6 +170,7 @@ describe('Differentiated sliding-window rate limiting & Retry-After (BE-005)', (
 
     const app = createApp({
       authService: false,
+      searchService: false,
       rateLimitStore: store,
       rateLimitOverrides: {
         authMax: 2,
