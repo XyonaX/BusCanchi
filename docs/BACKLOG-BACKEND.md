@@ -21,6 +21,7 @@
 | `BE-08` | Procesamiento de Imágenes (`sharp`) y Comprobantes (`pdfkit`) | `MVP` | `BE-031` – `BE-033` |
 | `BE-09` | Workers BullMQ, Emails (`nodemailer`) y Web Push | `MVP` | `BE-034` – `BE-036` |
 | `BE-10` | Motor de KPIs B2B, Auditoría, CI/CD y Escalado Fase 2 | `MVP` / `V1` / `Escala` | `BE-037` – `BE-042` |
+| `BE-11` | Canal Conversacional WhatsApp y Automatizaciones (`n8n`) | `MVP+` / `V1` | `BE-043` – `BE-046` |
 
 ---
 
@@ -436,3 +437,44 @@
 - **Criterios de Aceptación:**
   - Consultas de KPIs de 90–365 días responden en `< 100ms` independientemente del volumen histórico de `Booking`.
 - **Dependencias:** `BE-037`.
+
+---
+
+## Épica BE-11: Canal Conversacional WhatsApp y Automatizaciones (`n8n`)
+
+### `BE-043` — `BookingSource.WHATSAPP_BOT`, Auth de Servicio (`X-Service-Key` + HMAC) y Resolución por Teléfono
+- **Prioridad:** `P1` | **Fase:** `V1` | **Tamaño:** `M`
+- **Descripción:** Agregar el valor `WHATSAPP_BOT` al enum `BookingSource` en `@canchi/shared` y Prisma (`ONLINE`, `WALK_IN`, `BLOCKED`, `WHATSAPP_BOT`), crear middleware de autenticación máquina-a-máquina para `n8n` (header `X-Service-Key` + verificación HMAC con secret rotativo) y servicio para resolver/crear perfiles rápidos de jugador a partir del teléfono de WhatsApp (`+549...`).
+- **Criterios de Aceptación:**
+  - Requests sin `X-Service-Key` válida o con firma HMAC inválida/expirada responden `401`.
+  - La resolución por teléfono normaliza formato E.164 (`+549...`) y evita duplicados si el usuario ya existe.
+  - Migración Prisma retrocompatible con reservas existentes (`ONLINE`, `WALK_IN`, `BLOCKED`).
+- **Dependencias:** `BE-010`, `BE-022`.
+
+### `BE-044` — Endpoints y Contrato para Consultas y Holds desde Bot WhatsApp
+- **Prioridad:** `P1` | **Fase:** `V1` | **Tamaño:** `M`
+- **Descripción:** Habilitar a `n8n` (vía `X-Service-Key`) el consumo seguro de disponibilidad, detalle de sede y creación de holds con `source: "WHATSAPP_BOT"`, reutilizando exactamente la misma lógica transaccional de precios dinámicos, locks Redis (12 min) y constraint `EXCLUDE USING gist` que el canal web.
+- **Endpoints:** `GET /v1/venues/:slug`, `GET /v1/venues/:slug/availability`, `POST /v1/bookings/hold` (modo servicio).
+- **Criterios de Aceptación:**
+  - Rate limit dedicado en Redis por servicio/teléfono para evitar abuso desde mensajería.
+  - El hold devuelve el link de Mercado Pago Checkout Pro y registra trazabilidad `source: WHATSAPP_BOT` en `Booking` y `AuditLog`.
+  - Un hold concurrente desde web y WhatsApp sobre el mismo slot devuelve exactamente un `201` y un `409`.
+- **Dependencias:** `BE-020`, `BE-022`, `BE-027`, `BE-043`.
+
+### `BE-045` — Webhooks Salientes Firmados desde BullMQ hacia `n8n`
+- **Prioridad:** `P1` | **Fase:** `V1` | **Tamaño:** `M`
+- **Descripción:** Implementar dispatcher asíncrono en BullMQ que envíe eventos HTTP firmados (`X-Canchi-Signature` HMAC + `eventId` idempotente) hacia `n8n` para disparar mensajes de WhatsApp sin bloquear el flujo principal de pagos/reservas.
+- **Eventos:** `booking.confirmed` (incluye URL firmada de comprobante PDF/QR), `booking.expiring_soon` (8 min sin pago de seña), `booking.reminder_2h`, `booking.cancelled_rain`.
+- **Criterios de Aceptación:**
+  - Reintentos exponenciales en BullMQ ante fallas/timeouts de `n8n`; la caída de `n8n` nunca revierte ni bloquea una reserva confirmada.
+  - Feature flag/env para habilitar o deshabilitar webhooks salientes por entorno.
+- **Dependencias:** `BE-032`, `BE-034`, `BE-043`.
+
+### `BE-046` — Derivación a Humano (*Handoff*) y Workflows Base de `n8n`
+- **Prioridad:** `P2` | **Fase:** `V1` | **Tamaño:** `M`
+- **Descripción:** Exponer endpoint para registrar solicitudes de derivación a humano desde el bot (ej. reservas grupales, eventos o reclamos), notificando al `RECEPTIONIST`/`MANAGER` de la sede, y documentar los JSON exportables de referencia del flujo `n8n` (con guardrail anti-alucinación de precios/horarios).
+- **Endpoints:** `POST /v1/integrations/whatsapp/handoff`.
+- **Criterios de Aceptación:**
+  - Registra el evento en `AuditLog` y notifica al staff asignado a la sede (Web Push / email).
+  - Incluye documentación de configuración para WhatsApp Business Cloud API (producción) y notas de pruebas locales (Evolution API / Baileys).
+- **Dependencias:** `BE-044`, `BE-045`.
