@@ -14,6 +14,10 @@ import {
   NoopAuthEmailDispatcher,
 } from './modules/auth/email.dispatcher';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes';
+import { createSearchController } from './modules/search/search.controller';
+import { PrismaSearchRepository } from './modules/search/search.repository';
+import { createSearchRouter } from './modules/search/search.routes';
+import { SearchService } from './modules/search/search.service';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import {
   createAuthRateLimiter,
@@ -29,6 +33,7 @@ export interface CreateAppOptions {
   corsOrigins?: string[];
   healthDeps?: HealthDependencies;
   authService?: AuthService | false;
+  searchService?: SearchService | false;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
     authMax?: number;
@@ -83,6 +88,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
       );
 
     app.use('/v1/auth', createAuthRouter(createAuthController(activeAuthService)));
+  }
+
+  if (options.searchService !== false) {
+    const activeSearchService =
+      options.searchService ?? new SearchService(new PrismaSearchRepository());
+    app.use('/v1/search', createSearchRouter(createSearchController(activeSearchService)));
   }
 
   if (options.configureRoutes) {
