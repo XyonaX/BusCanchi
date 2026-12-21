@@ -13,12 +13,31 @@ import {
   NodemailerAuthEmailDispatcher,
   NoopAuthEmailDispatcher,
 } from './modules/auth/email.dispatcher';
+import { createCourtsController } from './modules/courts/courts.controller';
+import { PrismaCourtsRepository } from './modules/courts/courts.repository';
+import { createCourtsRouter, createVenueCourtsRouter } from './modules/courts/courts.routes';
+import { CourtsService } from './modules/courts/courts.service';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes';
+import { createOrganizationsController } from './modules/organizations/organizations.controller';
+import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
+import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
+import { OrganizationsService } from './modules/organizations/organizations.service';
 import { createSearchController } from './modules/search/search.controller';
 import { PrismaSearchRepository } from './modules/search/search.repository';
 import { createSearchRouter } from './modules/search/search.routes';
 import { SearchService } from './modules/search/search.service';
+import { createVenuesController } from './modules/venues/venues.controller';
+import { PrismaVenuesRepository } from './modules/venues/venues.repository';
+import { createVenuesRouter } from './modules/venues/venues.routes';
+import { VenuesService } from './modules/venues/venues.service';
+import {
+  NoopAvailabilityCacheInvalidator,
+  RedisAvailabilityCacheInvalidator,
+  type AvailabilityCacheInvalidator,
+} from './shared/cache/availability-cache';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
+import { createRequireVenueRole } from './shared/middlewares/rbac';
+import { PrismaRbacRepository, type RbacRepository } from './shared/middlewares/rbac.repository';
 import {
   createAuthRateLimiter,
   createBookingHoldRateLimiter,
@@ -34,6 +53,11 @@ export interface CreateAppOptions {
   healthDeps?: HealthDependencies;
   authService?: AuthService | false;
   searchService?: SearchService | false;
+  organizationsService?: OrganizationsService | false;
+  venuesService?: VenuesService | false;
+  courtsService?: CourtsService | false;
+  rbacRepo?: RbacRepository;
+  cacheInvalidator?: AvailabilityCacheInvalidator;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
     authMax?: number;
@@ -94,6 +118,57 @@ export function createApp(options: CreateAppOptions = {}): Express {
     const activeSearchService =
       options.searchService ?? new SearchService(new PrismaSearchRepository());
     app.use('/v1/search', createSearchRouter(createSearchController(activeSearchService)));
+  }
+
+  const shouldMountDomainRoutes =
+    options.organizationsService !== false ||
+    options.venuesService !== false ||
+    options.courtsService !== false;
+
+  if (shouldMountDomainRoutes) {
+    const activeCacheInvalidator =
+      options.cacheInvalidator ??
+      (env.NODE_ENV === 'test'
+        ? new NoopAvailabilityCacheInvalidator()
+        : new RedisAvailabilityCacheInvalidator());
+    const activeRbacRepo = options.rbacRepo ?? new PrismaRbacRepository();
+    const requireVenueRole = createRequireVenueRole(activeRbacRepo);
+    const sharedOrganizationsRepo =
+      options.organizationsService === false && options.venuesService === false
+        ? null
+        : new PrismaOrganizationsRepository();
+
+    if (options.organizationsService !== false && sharedOrganizationsRepo) {
+      const activeOrgsService =
+        options.organizationsService ?? new OrganizationsService(sharedOrganizationsRepo);
+      app.use(
+        '/v1/organizations',
+        createOrganizationsRouter(createOrganizationsController(activeOrgsService)),
+      );
+    }
+
+    if (options.venuesService !== false && sharedOrganizationsRepo) {
+      const activeVenuesService =
+        options.venuesService ??
+        new VenuesService(
+          new PrismaVenuesRepository(),
+          sharedOrganizationsRepo,
+          activeCacheInvalidator,
+        );
+      app.use(
+        '/v1/venues',
+        createVenuesRouter(createVenuesController(activeVenuesService), requireVenueRole),
+      );
+    }
+
+    if (options.courtsService !== false) {
+      const activeCourtsService =
+        options.courtsService ??
+        new CourtsService(new PrismaCourtsRepository(), activeRbacRepo, activeCacheInvalidator);
+      const courtsController = createCourtsController(activeCourtsService);
+      app.use('/v1/venues', createVenueCourtsRouter(courtsController, requireVenueRole));
+      app.use('/v1/courts', createCourtsRouter(courtsController));
+    }
   }
 
   if (options.configureRoutes) {

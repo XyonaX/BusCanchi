@@ -1,9 +1,10 @@
 'use client';
 
-import { Building2, CalendarDays, LogIn, Map as MapIcon, Search, User } from 'lucide-react';
+import { Building2, CalendarDays, LogIn, LogOut, Map as MapIcon, Search, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { useOptionalAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/cn';
 import { BrandLogo } from './brand-logo';
 import {
@@ -26,6 +27,9 @@ export interface MarketplaceShellProps {
 
 export function MarketplaceShell({ children }: MarketplaceShellProps) {
   const pathname = usePathname() ?? '/';
+  const auth = useOptionalAuth();
+  const isAuthenticated = Boolean(auth?.isAuthenticated && auth.user);
+  const shortName = auth?.user?.fullName?.trim().split(/\s+/)[0] ?? 'Perfil';
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-surface-canvas text-text-primary">
@@ -72,18 +76,50 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
               <span>Publicá tu complejo</span>
             </Link>
 
-            <Link
-              href="/login"
-              className={cn(
-                'inline-flex min-h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-semibold text-text-inverse sm:px-4 sm:text-sm',
-                'transition-colors duration-150 hover:bg-brand-primary-hover active:bg-brand-primary-active',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
-                'whitespace-nowrap',
-              )}
-            >
-              <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Ingresar</span>
-            </Link>
+            {isAuthenticated ? (
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <Link
+                  href="/perfil"
+                  className={cn(
+                    'inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-primary sm:px-3.5 sm:text-sm',
+                    'transition-colors duration-150 hover:border-border-strong hover:bg-surface-canvas',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                    'whitespace-nowrap',
+                  )}
+                >
+                  <User className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
+                  <span className="max-w-24 truncate sm:max-w-32">{shortName}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void auth?.logout();
+                  }}
+                  aria-label="Cerrar sesión"
+                  className={cn(
+                    'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-secondary sm:px-3 sm:text-sm',
+                    'transition-colors duration-150 hover:border-border-strong hover:bg-surface-canvas hover:text-text-primary',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                  )}
+                >
+                  <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Salir</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className={cn(
+                  'inline-flex min-h-11 items-center gap-1.5 rounded-md bg-brand-primary px-3 text-xs font-semibold text-text-inverse sm:px-4 sm:text-sm',
+                  'transition-colors duration-150 hover:bg-brand-primary-hover active:bg-brand-primary-active',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                  'whitespace-nowrap',
+                )}
+              >
+                <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Ingresar</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
