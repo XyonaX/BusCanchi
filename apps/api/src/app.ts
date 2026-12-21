@@ -22,6 +22,15 @@ import { createOrganizationsController } from './modules/organizations/organizat
 import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
 import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
 import { OrganizationsService } from './modules/organizations/organizations.service';
+import { PrismaOperatingHoursRepository } from './modules/pricing/operating-hours.repository';
+import { createPricingController } from './modules/pricing/pricing.controller';
+import {
+  createCourtPricingRulesRouter,
+  createPricingRulesRouter,
+  createVenueHoursRouter,
+} from './modules/pricing/pricing.routes';
+import { PricingService } from './modules/pricing/pricing.service';
+import { PrismaPricingRulesRepository } from './modules/pricing/pricing-rules.repository';
 import { createSearchController } from './modules/search/search.controller';
 import { PrismaSearchRepository } from './modules/search/search.repository';
 import { createSearchRouter } from './modules/search/search.routes';
@@ -56,6 +65,7 @@ export interface CreateAppOptions {
   organizationsService?: OrganizationsService | false;
   venuesService?: VenuesService | false;
   courtsService?: CourtsService | false;
+  pricingService?: PricingService | false;
   rbacRepo?: RbacRepository;
   cacheInvalidator?: AvailabilityCacheInvalidator;
   rateLimitStore?: RateLimitStore | false;
@@ -123,7 +133,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const shouldMountDomainRoutes =
     options.organizationsService !== false ||
     options.venuesService !== false ||
-    options.courtsService !== false;
+    options.courtsService !== false ||
+    options.pricingService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeCacheInvalidator =
@@ -168,6 +179,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const courtsController = createCourtsController(activeCourtsService);
       app.use('/v1/venues', createVenueCourtsRouter(courtsController, requireVenueRole));
       app.use('/v1/courts', createCourtsRouter(courtsController));
+    }
+
+    if (options.pricingService !== false) {
+      const activePricingService =
+        options.pricingService ??
+        new PricingService(
+          new PrismaOperatingHoursRepository(),
+          new PrismaPricingRulesRepository(),
+          new PrismaCourtsRepository(),
+          activeRbacRepo,
+          activeCacheInvalidator,
+        );
+      const pricingController = createPricingController(activePricingService);
+      app.use('/v1/venues', createVenueHoursRouter(pricingController, requireVenueRole));
+      app.use('/v1/courts', createCourtPricingRulesRouter(pricingController));
+      app.use('/v1/pricing-rules', createPricingRulesRouter(pricingController));
     }
   }
 
