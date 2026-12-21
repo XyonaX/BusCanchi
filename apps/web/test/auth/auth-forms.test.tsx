@@ -91,14 +91,9 @@ describe('LoginForm', () => {
     const user = userEvent.setup();
     fetchMock
       .mockResolvedValueOnce(
-        jsonResponse(
-          { error: { code: 'email_not_verified', message: 'Verify email first' } },
-          403,
-        ),
+        jsonResponse({ error: { code: 'email_not_verified', message: 'Verify email first' } }, 403),
       )
-      .mockResolvedValueOnce(
-        jsonResponse({ data: { sent: true, message: 'Sent' } }, 200),
-      );
+      .mockResolvedValueOnce(jsonResponse({ data: { sent: true, message: 'Sent' } }, 200));
 
     render(
       <AuthProvider skipInitialHydration>
@@ -159,10 +154,7 @@ describe('RegisterForm', () => {
   it('shows conflict error on duplicate email (409)', async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(
-      jsonResponse(
-        { error: { code: 'email_already_exists', message: 'Email exists' } },
-        409,
-      ),
+      jsonResponse({ error: { code: 'email_already_exists', message: 'Email exists' } }, 409),
     );
 
     render(

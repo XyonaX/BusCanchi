@@ -18,7 +18,9 @@ interface LoginFieldErrors {
   password?: string;
 }
 
-function mapLoginZodErrors(issues: readonly { path: readonly PropertyKey[]; message: string }[]): LoginFieldErrors {
+function mapLoginZodErrors(
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): LoginFieldErrors {
   const errors: LoginFieldErrors = {};
   for (const issue of issues) {
     const field = issue.path[0];

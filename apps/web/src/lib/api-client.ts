@@ -293,9 +293,7 @@ export const authApi = {
     return apiClient.get<{ user: PublicUserDto }>('/auth/me');
   },
 
-  resendVerification(
-    input: ResendVerificationInput,
-  ): Promise<{ sent: true; message: string }> {
+  resendVerification(input: ResendVerificationInput): Promise<{ sent: true; message: string }> {
     return apiClient.post<{ sent: true; message: string }>('/auth/resend-verification', input, {
       skipAuthRefresh: true,
     });

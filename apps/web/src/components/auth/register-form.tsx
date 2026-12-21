@@ -231,7 +231,11 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
 
       <GoogleOAuthButton returnUrl={returnUrl} disabled={isSubmitting} />
 
-      <div className="relative flex items-center" role="separator" aria-label="O registrate con email">
+      <div
+        className="relative flex items-center"
+        role="separator"
+        aria-label="O registrate con email"
+      >
         <div className="flex-1 border-t border-border-default" />
         <span className="px-3 text-xs font-medium uppercase tracking-wide text-text-muted">
           o con tu email

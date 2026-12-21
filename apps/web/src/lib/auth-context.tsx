@@ -40,13 +40,9 @@ export interface AuthContextValue {
   isHydrating: boolean;
   venues: readonly UserVenueMembership[];
   login: (input: LoginInput) => Promise<AuthSessionDto>;
-  register: (
-    input: RegisterInput,
-  ) => Promise<{ user: PublicUserDto; verificationRequired: true }>;
+  register: (input: RegisterInput) => Promise<{ user: PublicUserDto; verificationRequired: true }>;
   logout: () => Promise<void>;
-  resendVerification: (
-    input: ResendVerificationInput,
-  ) => Promise<{ sent: true; message: string }>;
+  resendVerification: (input: ResendVerificationInput) => Promise<{ sent: true; message: string }>;
   refreshSession: () => Promise<boolean>;
 }
 

@@ -13,13 +13,7 @@ export interface GoogleOAuthButtonProps {
 
 function GoogleBrandMark() {
   return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="h-5 w-5 shrink-0"
-    >
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5 shrink-0">
       <path
         fill="#4285F4"
         d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
