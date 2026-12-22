@@ -8,6 +8,7 @@ import {
   FEATURED_VENUES,
   FeaturedVenueCard,
   HeroSearchCard,
+  HomeHero,
 } from '@/components/home';
 
 const pushMock = vi.fn();
@@ -34,44 +35,39 @@ describe('buildSearchUrl', () => {
     );
   });
 
-  it('omits timeWindow when set to any and omits empty location/filters', () => {
+  it('omits sport when ALL, omits timeWindow when any, and omits empty location/filters', () => {
     const url = buildSearchUrl({
-      sport: SportType.PADEL,
+      sport: 'ALL',
       location: '   ',
       date: '',
       timeWindow: 'any',
       filters: [],
     });
 
-    expect(url).toBe('/buscar?sport=PADEL');
+    expect(url).toBe('/buscar?');
   });
 });
 
-describe('HeroSearchCard', () => {
+describe('HomeHero & HeroSearchCard', () => {
   beforeEach(() => {
     pushMock.mockClear();
   });
 
-  it('toggles sport selection and quick filters with aria-pressed and navigates on submit', () => {
-    render(<HeroSearchCard />);
+  it('toggles quick-filter pill in hero, selects sport and zone, and navigates on submit', () => {
+    render(<HomeHero />);
 
-    const futbol5Button = screen.getByRole('button', { name: 'Fútbol 5' });
-    const padelButton = screen.getByRole('button', { name: 'Pádel' });
-    expect(padelButton.getAttribute('aria-pressed')).toBe('true');
-    expect(futbol5Button.getAttribute('aria-pressed')).toBe('false');
+    const techadasPill = screen.getByRole('button', { name: 'Techadas · LED' });
+    expect(techadasPill.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(techadasPill);
+    expect(techadasPill.getAttribute('aria-pressed')).toBe('true');
 
-    fireEvent.click(futbol5Button);
-    expect(futbol5Button.getAttribute('aria-pressed')).toBe('true');
-    expect(padelButton.getAttribute('aria-pressed')).toBe('false');
+    const sportSelect = screen.getByLabelText('Deporte');
+    fireEvent.change(sportSelect, { target: { value: SportType.FUTBOL_5 } });
 
-    const techadaChip = screen.getByRole('button', { name: 'Techada' });
-    fireEvent.click(techadaChip);
-    expect(techadaChip.getAttribute('aria-pressed')).toBe('true');
-
-    const locationInput = screen.getByLabelText('Zona o localidad');
+    const locationInput = screen.getByLabelText('Zona');
     fireEvent.change(locationInput, { target: { value: 'Nueva Córdoba' } });
 
-    const submitButton = screen.getByRole('button', { name: 'Buscar canchas disponibles' });
+    const submitButton = screen.getByRole('button', { name: 'Buscar canchas' });
     fireEvent.click(submitButton);
 
     expect(pushMock).toHaveBeenCalledTimes(1);
@@ -131,7 +127,7 @@ describe('HomePage', () => {
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: /Reservá tu cancha de pádel o fútbol al instante/i,
+        name: /Tu próximo partido\s*empieza acá\./i,
       }),
     ).not.toBeNull();
 

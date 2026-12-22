@@ -1,5 +1,6 @@
 export { FeaturedVenueCard, type FeaturedVenueCardProps } from './featured-venue-card';
-export { HeroSearchCard } from './hero-search-card';
+export { HeroSearchCard, type HeroSearchCardProps } from './hero-search-card';
+export { HomeHero } from './home-hero';
 export {
   buildSearchUrl,
   FEATURED_VENUES,

@@ -1,7 +1,16 @@
 'use client';
 
 import { loginSchema } from '@canchi/shared';
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  RefreshCw,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -128,23 +137,13 @@ export function LoginForm({ returnUrl }: LoginFormProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary sm:text-[28px] sm:leading-9">
-          Iniciá sesión en Canchi
+      <div className="flex flex-col gap-1.5">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary sm:text-[30px] sm:leading-9">
+          Qué bueno verte
         </h1>
         <p className="text-sm text-text-secondary sm:text-base">
-          Reservá tus canchas de pádel y fútbol en segundos.
+          Ingresá para tener tus partidos y reservas en un solo lugar.
         </p>
-      </div>
-
-      <GoogleOAuthButton returnUrl={returnUrl} disabled={isSubmitting} />
-
-      <div className="relative flex items-center" role="separator" aria-label="O ingresá con email">
-        <div className="flex-1 border-t border-border-default" />
-        <span className="px-3 text-xs font-medium uppercase tracking-wide text-text-muted">
-          o con tu email
-        </span>
-        <div className="flex-1 border-t border-border-default" />
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
@@ -257,11 +256,14 @@ export function LoginForm({ returnUrl }: LoginFormProps) {
           size="lg"
           fullWidth
           isLoading={isSubmitting}
+          rightIcon={<ArrowRight className="h-4 w-4" />}
           className="min-h-12"
         >
           Iniciar sesión
         </Button>
       </form>
+
+      <GoogleOAuthButton returnUrl={returnUrl} disabled={isSubmitting} />
 
       <p className="text-center text-sm text-text-secondary">
         ¿No tenés cuenta?{' '}

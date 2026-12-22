@@ -1,5 +1,12 @@
 export { BrandLogo, type BrandLogoProps } from './brand-logo';
 export { SkipLink } from './skip-link';
+export {
+  ThemeToggle,
+  applyTheme,
+  resolvePreferredTheme,
+  type ThemeMode,
+  type ThemeToggleProps,
+} from './theme-toggle';
 export { MarketplaceShell, type MarketplaceShellProps } from './marketplace-shell';
 export { DashboardShell, type DashboardShellProps } from './dashboard-shell';
 export {

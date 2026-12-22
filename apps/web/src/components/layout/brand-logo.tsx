@@ -1,4 +1,4 @@
-import { CalendarCheck2 } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { cn } from '@/lib/cn';
 
@@ -19,12 +19,15 @@ export function BrandLogo({ href = '/', subtitle, compact = false, className }: 
         className,
       )}
     >
-      <span
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-primary text-text-inverse"
+      <Image
+        src="/images/logo.svg"
+        alt=""
+        width={36}
+        height={36}
+        priority
         aria-hidden="true"
-      >
-        <CalendarCheck2 className="h-5 w-5" />
-      </span>
+        className="h-9 w-9 shrink-0 rounded-lg object-cover"
+      />
       {!compact && (
         <span className="flex flex-col leading-none">
           <span className="font-display text-lg font-bold tracking-tight text-text-primary">

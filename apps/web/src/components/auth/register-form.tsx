@@ -3,6 +3,7 @@
 import { registerSchema } from '@canchi/shared';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -220,27 +221,13 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary sm:text-[28px] sm:leading-9">
-          Creá tu cuenta en Canchi
+      <div className="flex flex-col gap-1.5">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary sm:text-[30px] sm:leading-9">
+          Sumate a Canchi
         </h1>
         <p className="text-sm text-text-secondary sm:text-base">
-          Registrate gratis para reservar turnos y guardar tus comprobantes.
+          Creá tu perfil para reservar turnos y guardar tus comprobantes.
         </p>
-      </div>
-
-      <GoogleOAuthButton returnUrl={returnUrl} disabled={isSubmitting} />
-
-      <div
-        className="relative flex items-center"
-        role="separator"
-        aria-label="O registrate con email"
-      >
-        <div className="flex-1 border-t border-border-default" />
-        <span className="px-3 text-xs font-medium uppercase tracking-wide text-text-muted">
-          o con tu email
-        </span>
-        <div className="flex-1 border-t border-border-default" />
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
@@ -371,11 +358,14 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
           size="lg"
           fullWidth
           isLoading={isSubmitting}
+          rightIcon={<ArrowRight className="h-4 w-4" />}
           className="min-h-12"
         >
           Crear cuenta
         </Button>
       </form>
+
+      <GoogleOAuthButton returnUrl={returnUrl} disabled={isSubmitting} />
 
       <p className="text-center text-sm text-text-secondary">
         ¿Ya tenés cuenta?{' '}

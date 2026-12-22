@@ -7,17 +7,12 @@ import {
   MapPin,
   QrCode,
   ShieldCheck,
-  Sparkles,
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
-import {
-  FEATURED_VENUES,
-  FeaturedVenueCard,
-  HeroSearchCard,
-  POPULAR_ZONES,
-} from '@/components/home';
-import { Badge, Card } from '@/components/ui';
+import { FEATURED_VENUES, FeaturedVenueCard, POPULAR_ZONES } from '@/components/home';
+import { HomeHero } from '@/components/home/home-hero';
+import { Card } from '@/components/ui';
 
 const TRUST_PILLARS = [
   {
@@ -59,42 +54,13 @@ const METRICS = [
 export default function HomePage() {
   return (
     <div className="flex flex-col">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-border-default bg-surface-canvas">
-        <div
-          aria-hidden="true"
-          className="bg-court-grid pointer-events-none absolute inset-0 opacity-60"
-        />
-        <div
-          aria-hidden="true"
-          className="animate-float-slow pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-brand-primary/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -bottom-24 h-80 w-80 rounded-full bg-brand-secondary/10 blur-3xl"
-        />
+      {/* Cinematic Full-Bleed Hero matching wireframes (Light & Dark search bar) */}
+      <HomeHero />
 
-        <div className="relative mx-auto flex max-w-6xl flex-col gap-8 px-4 pt-10 pb-12 sm:px-6 sm:pt-14 sm:pb-16 lg:px-8">
-          <div className="animate-fade-up flex flex-col items-start gap-4">
-            <Badge variant="success" icon={<Sparkles className="h-3.5 w-3.5" />}>
-              Disponibilidad en tiempo real en toda Argentina
-            </Badge>
-
-            <h1 className="font-display max-w-3xl text-3xl font-extrabold tracking-tight text-text-primary sm:text-5xl sm:leading-[1.1]">
-              Reservá tu cancha de <span className="text-brand-primary">pádel o fútbol</span> al
-              instante
-            </h1>
-
-            <p className="max-w-2xl text-base leading-relaxed text-text-secondary sm:text-lg">
-              Encontrá complejos verificados cerca de tu zona, mirá horarios libres reales y asegurá
-              tu turno con seña online. Sin llamadas ni esperas.
-            </p>
-          </div>
-
-          <HeroSearchCard />
-
-          {/* Compact stats bar */}
-          <dl className="animate-fade-up animate-delay-300 grid grid-cols-2 gap-4 border-t border-border-default pt-6 sm:grid-cols-4">
+      {/* Compact stats bar */}
+      <section className="border-b border-border-default bg-surface-card">
+        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {METRICS.map((metric) => (
               <div key={metric.id} className="flex flex-col gap-0.5">
                 <dt className="text-xs font-medium text-text-secondary sm:text-sm">
@@ -170,7 +136,7 @@ export default function HomePage() {
               return (
                 <Card
                   key={pillar.id}
-                  className="flex flex-col gap-4 border-border-default bg-surface-canvas p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]"
+                  className="flex flex-col gap-4 border-border-default bg-surface-canvas p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-(--shadow-card-hover)"
                 >
                   <div className="flex items-center justify-between">
                     <span
@@ -251,7 +217,7 @@ export default function HomePage() {
         aria-labelledby="b2b-cta-heading"
         className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 lg:px-8"
       >
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f172a] via-[#064e3b] to-[#047857] p-6 text-text-inverse shadow-[var(--shadow-overlay)] sm:p-10 lg:p-12">
+        <div className="relative overflow-hidden rounded-3xl bg-linear-to-br from-text-primary via-brand-primary-active to-brand-primary p-6 text-text-inverse shadow-(--shadow-overlay) sm:p-10 lg:p-12">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-20 -right-20 h-64 w-64 rounded-full bg-white/10 blur-3xl"

@@ -29,6 +29,7 @@ import {
   type VenueSummaryOption,
 } from './navigation-config';
 import { SkipLink } from './skip-link';
+import { ThemeToggle } from './theme-toggle';
 
 const DASHBOARD_ICONS: Record<DashboardNavItem['key'], ReactNode> = {
   agenda: <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />,
@@ -266,6 +267,7 @@ export function DashboardShell({
             </div>
 
             <div className="flex items-center gap-2">
+              <ThemeToggle />
               <Badge variant="info" className="whitespace-nowrap">
                 Rol: {roleLabel}
               </Badge>
