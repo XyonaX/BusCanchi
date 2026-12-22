@@ -171,6 +171,7 @@ describe('Differentiated sliding-window rate limiting & Retry-After (BE-005)', (
     const app = createApp({
       authService: false,
       searchService: false,
+      bookingsService: false,
       rateLimitStore: store,
       rateLimitOverrides: {
         authMax: 2,

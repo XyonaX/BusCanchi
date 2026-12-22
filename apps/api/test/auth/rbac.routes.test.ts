@@ -47,6 +47,7 @@ function createTestApp() {
 
   return createApp({
     authService: false,
+    bookingsService: false,
     rateLimitStore: false,
     configureRoutes(app) {
       app.get(
