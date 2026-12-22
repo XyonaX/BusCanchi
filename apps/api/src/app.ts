@@ -17,6 +17,11 @@ import { createAvailabilityController } from './modules/availability/availabilit
 import { PrismaAvailabilityRepository } from './modules/availability/availability.repository';
 import { createAvailabilityRouter } from './modules/availability/availability.routes';
 import { AvailabilityService } from './modules/availability/availability.service';
+import { LoggingBookingNotificationDispatcher } from './modules/bookings/booking-notification.dispatcher';
+import { createBookingsController } from './modules/bookings/bookings.controller';
+import { PrismaBookingsRepository } from './modules/bookings/bookings.repository';
+import { createBookingsRouter, createVenueAgendaRouter } from './modules/bookings/bookings.routes';
+import { BookingsService } from './modules/bookings/bookings.service';
 import { createCourtsController } from './modules/courts/courts.controller';
 import { PrismaCourtsRepository } from './modules/courts/courts.repository';
 import { createCourtsRouter, createVenueCourtsRouter } from './modules/courts/courts.routes';
@@ -34,6 +39,7 @@ import {
   createVenueHoursRouter,
 } from './modules/pricing/pricing.routes';
 import { PricingService } from './modules/pricing/pricing.service';
+import { PriceQuoteService } from './modules/pricing/price-quote.service';
 import { PrismaPricingRulesRepository } from './modules/pricing/pricing-rules.repository';
 import { createSearchController } from './modules/search/search.controller';
 import { PrismaSearchRepository } from './modules/search/search.repository';
@@ -49,6 +55,7 @@ import {
   type AvailabilityCache,
   type AvailabilityCacheInvalidator,
 } from './shared/cache/availability-cache';
+import { InMemorySlotLock, RedisSlotLock, type SlotLock } from './shared/cache/slot-lock';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import { createRequireVenueRole } from './shared/middlewares/rbac';
 import { PrismaRbacRepository, type RbacRepository } from './shared/middlewares/rbac.repository';
@@ -72,9 +79,11 @@ export interface CreateAppOptions {
   courtsService?: CourtsService | false;
   pricingService?: PricingService | false;
   availabilityService?: AvailabilityService | false;
+  bookingsService?: BookingsService | false;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
+  slotLock?: SlotLock;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
     authMax?: number;
@@ -142,7 +151,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.venuesService !== false ||
     options.courtsService !== false ||
     options.pricingService !== false ||
-    options.availabilityService !== false;
+    options.availabilityService !== false ||
+    options.bookingsService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -204,8 +214,38 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use('/v1/pricing-rules', createPricingRulesRouter(pricingController));
     }
 
+    // Mount B2B agenda/manual booking routes BEFORE public /:slug so they are never shadowed.
+    if (options.bookingsService !== false) {
+      const sharedCourtsRepo = new PrismaCourtsRepository();
+      const sharedVenuesRepo = new PrismaVenuesRepository();
+      const sharedHoursRepo = new PrismaOperatingHoursRepository();
+      const sharedRulesRepo = new PrismaPricingRulesRepository();
+      const activeSlotLock =
+        options.slotLock ??
+        (env.NODE_ENV === 'test' ? new InMemorySlotLock() : new RedisSlotLock());
+      const activeBookingsService =
+        options.bookingsService ??
+        new BookingsService(
+          new PrismaBookingsRepository(),
+          sharedCourtsRepo,
+          sharedVenuesRepo,
+          new PriceQuoteService(
+            sharedCourtsRepo,
+            sharedVenuesRepo,
+            sharedHoursRepo,
+            sharedRulesRepo,
+          ),
+          activeSlotLock,
+          activeAvailabilityCache,
+          new LoggingBookingNotificationDispatcher(),
+        );
+      const bookingsController = createBookingsController(activeBookingsService);
+      app.use('/v1/bookings', createBookingsRouter(bookingsController));
+      app.use('/v1/venues', createVenueAgendaRouter(bookingsController, requireVenueRole));
+    }
+
     // Mount public availability & venue slug routes AFTER protected /v1/venues/* routes
-    // so `/mine`, `/:venueId/courts`, and `/:venueId/hours` are never shadowed by `/:slug`.
+    // so `/mine`, `/:venueId/courts`, `/:venueId/hours`, and `/:venueId/agenda` are never shadowed by `/:slug`.
     if (options.availabilityService !== false) {
       const activeAvailabilityService =
         options.availabilityService ??
