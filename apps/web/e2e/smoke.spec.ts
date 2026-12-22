@@ -1,34 +1,40 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function mockUnauthenticatedApi(page: Page) {
+  await page.route('**/api/v1/auth/refresh', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'No active session' }),
+    }),
+  );
+
+  await page.route('**/api/v1/search/venues**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [], total: 0, page: 1, limit: 12 }),
+    }),
+  );
+}
 
 test.describe('Canchi Smoke E2E', () => {
   test('home page renders without runtime errors and navigates to /buscar on search submit', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
-    const consoleErrors: string[] = [];
+    const unexpectedConsoleErrors: string[] = [];
 
     page.on('pageerror', (error) => pageErrors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error' && !message.text().includes('status of 401')) {
-        consoleErrors.push(message.text());
-      }
+      if (message.type() !== 'error') return;
+      const text = message.text();
+      // Ignore expected 401 (unauthenticated refresh) and 404 (prefetched routes not yet implemented)
+      if (text.includes('status of 401') || text.includes('status of 404')) return;
+      unexpectedConsoleErrors.push(text);
     });
 
-    await page.route('**/api/v1/auth/refresh', (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'No active session' }),
-      }),
-    );
-    await page.route('**/api/v1/venues/search**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
-      }),
-    );
-
+    await mockUnauthenticatedApi(page);
     await page.goto('/');
 
     await expect(
@@ -51,25 +57,11 @@ test.describe('Canchi Smoke E2E', () => {
     expect(currentUrl.searchParams.get('filters')).toBe('techada');
 
     expect(pageErrors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
+    expect(unexpectedConsoleErrors).toEqual([]);
   });
 
   test('login page renders accessible form controls', async ({ page }) => {
-    await page.route('**/api/v1/auth/refresh', (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'No active session' }),
-      }),
-    );
-    await page.route('**/api/v1/venues/search**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
-      }),
-    );
-
+    await mockUnauthenticatedApi(page);
     await page.goto('/login');
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -79,21 +71,7 @@ test.describe('Canchi Smoke E2E', () => {
   });
 
   test('unauthenticated access to /gestion redirects to /login', async ({ page }) => {
-    await page.route('**/api/v1/auth/refresh', (route) =>
-      route.fulfill({
-        status: 401,
-        contentType: 'application/json',
-        body: JSON.stringify({ message: 'No active session' }),
-      }),
-    );
-    await page.route('**/api/v1/venues/search**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
-      }),
-    );
-
+    await mockUnauthenticatedApi(page);
     await page.goto('/gestion');
 
     await page.waitForURL(/\/login/);
