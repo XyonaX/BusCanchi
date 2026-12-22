@@ -13,6 +13,7 @@ import {
   type MarketplaceNavItem,
 } from './navigation-config';
 import { SkipLink } from './skip-link';
+import { ThemeToggle } from './theme-toggle';
 
 const NAV_ICONS: Record<MarketplaceNavItem['key'], ReactNode> = {
   buscar: <Search className="h-5 w-5" aria-hidden="true" />,
@@ -63,6 +64,8 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
+            <ThemeToggle />
+
             <Link
               href="/gestion/onboarding"
               className={cn(

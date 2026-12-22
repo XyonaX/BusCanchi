@@ -59,17 +59,17 @@ export function FeaturedVenueCard({ venue }: FeaturedVenueCardProps) {
 
         <div className="relative z-10 flex h-full flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-text-primary shadow-xs">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900 shadow-xs">
               {SPORT_LABELS[venue.sport]} · {venue.surfaceLabel}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-text-primary/80 px-2.5 py-1 text-xs font-semibold text-text-inverse backdrop-blur-xs">
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs">
               <MapPin className="h-3 w-3" aria-hidden="true" />
               <span>{venue.distanceLabel}</span>
             </span>
           </div>
 
           <div className="flex items-end justify-between">
-            <span className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-xs font-medium text-text-inverse backdrop-blur-xs">
+            <span className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-xs font-medium text-white backdrop-blur-xs">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{venue.isIndoor ? 'Techada' : 'Al aire libre'}</span>
             </span>

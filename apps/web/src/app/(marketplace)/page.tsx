@@ -10,6 +10,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   FEATURED_VENUES,
@@ -61,6 +62,18 @@ export default function HomePage() {
     <div className="flex flex-col">
       {/* Hero Section */}
       <section className="relative overflow-hidden border-b border-border-default bg-surface-canvas">
+        <Image
+          src="/images/canchi-hero.webp"
+          alt="Canchas de pádel y fútbol listas para reservar en Canchi"
+          fill
+          priority
+          sizes="100vw"
+          className="pointer-events-none object-cover object-center opacity-20 dark:opacity-25"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface-canvas/90 via-surface-canvas/80 to-surface-canvas"
+        />
         <div
           aria-hidden="true"
           className="bg-court-grid pointer-events-none absolute inset-0 opacity-60"

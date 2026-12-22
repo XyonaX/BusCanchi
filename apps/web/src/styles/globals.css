@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   /* Brand & Action Colors (WCAG 2.2 AA >= 4.5:1 with white text) */
   --color-brand-primary: #047857;
@@ -70,6 +72,62 @@
   --shadow-overlay: 0 12px 24px -4px rgba(15, 23, 42, 0.12);
 }
 
+/* Dark Mode tokens — synced with docs/Canchi — Design System (Dark Mode).png */
+.dark {
+  color-scheme: dark;
+
+  --color-surface-canvas: #090d16;
+  --color-surface-card: #111827;
+  --color-surface-muted: #182234;
+  --color-surface-elevated: #182234;
+
+  --color-border-default: #243044;
+  --color-border-strong: #334155;
+
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-text-inverse: #ffffff;
+
+  --color-brand-primary: #059669;
+  --color-brand-primary-hover: #047857;
+  --color-brand-primary-active: #065f46;
+  --color-brand-primary-soft: #052e23;
+  --color-brand-primary-border: #065f46;
+  --color-brand-primary-text: #34d399;
+
+  --color-brand-secondary: #60a5fa;
+  --color-brand-secondary-hover: #93c5fd;
+  --color-brand-secondary-soft: #102542;
+  --color-brand-secondary-border: #1e3a8a;
+  --color-brand-secondary-text: #93c5fd;
+
+  --color-status-success-bg: #052e23;
+  --color-status-success-border: #065f46;
+  --color-status-success-text: #34d399;
+
+  --color-status-warning-bg: #2e1f07;
+  --color-status-warning-border: #78350f;
+  --color-status-warning-text: #fbbf24;
+
+  --color-status-danger-bg: #311116;
+  --color-status-danger-border: #7f1d1d;
+  --color-status-danger-text: #f87171;
+  --color-danger-solid: #dc2626;
+  --color-danger-solid-hover: #b91c1c;
+
+  --color-status-info-bg: #102542;
+  --color-status-info-border: #1e3a8a;
+  --color-status-info-text: #60a5fa;
+
+  --color-status-neutral-bg: #182234;
+  --color-status-neutral-border: #334155;
+  --color-status-neutral-text: #cbd5e1;
+
+  --shadow-card-hover: 0 8px 20px rgba(0, 0, 0, 0.35);
+  --shadow-overlay: 0 18px 36px -8px rgba(0, 0, 0, 0.55);
+}
+
 @layer base {
   html {
     background-color: var(--color-surface-canvas);
@@ -98,6 +156,10 @@
   :focus-visible {
     outline: 2px solid var(--color-brand-primary);
     outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: #10b981;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -159,5 +221,11 @@
       linear-gradient(to right, rgba(4, 120, 87, 0.06) 1px, transparent 1px),
       linear-gradient(to bottom, rgba(4, 120, 87, 0.06) 1px, transparent 1px);
     background-size: 32px 32px;
+  }
+
+  .dark .bg-court-grid {
+    background-image:
+      linear-gradient(to right, rgba(52, 211, 153, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(52, 211, 153, 0.06) 1px, transparent 1px);
   }
 }

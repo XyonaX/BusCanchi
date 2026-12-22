@@ -44,6 +44,13 @@ test.describe('Canchi Smoke E2E', () => {
       }),
     ).toBeVisible();
 
+    const themeButton = page.getByRole('button', { name: 'Cambiar a modo oscuro' });
+    await expect(themeButton).toBeVisible();
+    await themeButton.click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'Cambiar a modo claro' }).click();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+
     await page.getByRole('button', { name: 'Fútbol 5' }).click();
     await page.getByLabel('Zona o localidad').fill('Nueva Córdoba');
     await page.getByRole('button', { name: 'Techada' }).click();
