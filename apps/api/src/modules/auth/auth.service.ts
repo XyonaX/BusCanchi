@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type {
   AuthSessionDto,
+  ForgotPasswordInput,
   LoginInput,
   PublicUserDto,
   RegisterInput,
   ResendVerificationInput,
+  ResetPasswordInput,
   VerifyEmailInput,
 } from '@canchi/shared';
 import { env } from '../../config/env';
@@ -21,6 +23,8 @@ import {
 
 export const VERIFICATION_TTL_HOURS = 24;
 const VERIFICATION_TTL_MS = VERIFICATION_TTL_HOURS * 60 * 60 * 1000;
+export const PASSWORD_RESET_TTL_MINUTES = 60;
+const PASSWORD_RESET_TTL_MS = PASSWORD_RESET_TTL_MINUTES * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
 let dummyPasswordHashPromise: Promise<string> | null = null;
@@ -333,6 +337,70 @@ export class AuthService {
     }
     return {
       user: toPublicUserDto(user),
+    };
+  }
+
+  async forgotPassword(input: ForgotPasswordInput): Promise<{ sent: true; message: string }> {
+    const genericMessage =
+      'If an account exists for this email, we sent instructions to reset your password.';
+    const normalizedEmail = input.email.trim().toLowerCase();
+
+    const user = await this.repo.findByEmail(normalizedEmail);
+    if (!user) {
+      return { sent: true, message: genericMessage };
+    }
+
+    const now = this.nowFn();
+    // Silent cooldown avoids email spam without leaking whether the email exists
+    if (user.passwordResetExpiresAt) {
+      const issuedAtMs = user.passwordResetExpiresAt.getTime() - PASSWORD_RESET_TTL_MS;
+      if (now.getTime() - issuedAtMs < RESEND_COOLDOWN_MS) {
+        return { sent: true, message: genericMessage };
+      }
+    }
+
+    const { rawToken, tokenHash } = generateVerificationToken();
+    const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MS);
+
+    await this.repo.updatePasswordResetToken(user.id, tokenHash, expiresAt);
+
+    await this.mailer.sendPasswordResetEmail({
+      to: user.email,
+      fullName: user.fullName,
+      rawToken,
+      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+    });
+
+    return { sent: true, message: genericMessage };
+  }
+
+  async resetPassword(input: ResetPasswordInput): Promise<{ reset: true; message: string }> {
+    const tokenHash = hashVerificationToken(input.token.trim());
+    const user = await this.repo.findByPasswordResetTokenHash(tokenHash);
+
+    if (!user || !user.passwordResetExpiresAt) {
+      throw AppError.badRequest(
+        'Invalid or already used password reset token',
+        undefined,
+        'invalid_password_reset_token',
+      );
+    }
+
+    const now = this.nowFn();
+    if (user.passwordResetExpiresAt.getTime() <= now.getTime()) {
+      throw AppError.badRequest(
+        'Password reset token has expired. Please request a new one.',
+        undefined,
+        'password_reset_token_expired',
+      );
+    }
+
+    const newPasswordHash = await hashPassword(input.newPassword);
+    await this.repo.resetPasswordAndRevokeSessions(user.id, newPasswordHash, now);
+
+    return {
+      reset: true,
+      message: 'Password updated successfully. All active sessions have been revoked.',
     };
   }
 }

@@ -19,6 +19,10 @@ class CapturingEmailDispatcher implements AuthEmailDispatcher {
   async sendVerificationEmail(input: SendVerificationEmailInput): Promise<void> {
     this.outbox.push(input);
   }
+
+  async sendPasswordResetEmail(): Promise<void> {
+    // No-op in session routes test suite
+  }
 }
 
 function extractRefreshCookie(setCookieHeader: string | string[] | undefined): {

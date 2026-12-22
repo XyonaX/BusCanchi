@@ -56,6 +56,23 @@ export const loginSchema = z.object({
 
 export type LoginInput = z.output<typeof loginSchema>;
 
+export const forgotPasswordSchema = z.object({
+  email: normalizedEmailSchema,
+});
+
+export type ForgotPasswordInput = z.output<typeof forgotPasswordSchema>;
+
+export const resetPasswordSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(32, 'Invalid password reset token')
+    .max(256, 'Invalid password reset token'),
+  newPassword: passwordPolicySchema,
+});
+
+export type ResetPasswordInput = z.output<typeof resetPasswordSchema>;
+
 export interface PublicUserDto {
   id: string;
   email: string;

@@ -1,7 +1,9 @@
 import type {
+  ForgotPasswordInput,
   LoginInput,
   RegisterInput,
   ResendVerificationInput,
+  ResetPasswordInput,
   VerifyEmailInput,
 } from '@canchi/shared';
 import type { Request, RequestHandler } from 'express';
@@ -19,6 +21,8 @@ export interface AuthController {
   refresh: RequestHandler;
   logout: RequestHandler;
   me: RequestHandler;
+  forgotPassword: RequestHandler;
+  resetPassword: RequestHandler;
 }
 
 function extractClientMeta(req: Request): SessionClientMetadata {
@@ -95,6 +99,19 @@ export function createAuthController(authService: AuthService): AuthController {
     me: async (req, res) => {
       const auth = getAuthContext(req);
       const result = await authService.getMe(auth.userId);
+      sendData(res, result, 200);
+    },
+
+    forgotPassword: async (req, res) => {
+      const dto = getValidatedBody<ForgotPasswordInput>(req);
+      const result = await authService.forgotPassword(dto);
+      sendData(res, result, 200);
+    },
+
+    resetPassword: async (req, res) => {
+      const dto = getValidatedBody<ResetPasswordInput>(req);
+      const result = await authService.resetPassword(dto);
+      clearRefreshTokenCookie(res);
       sendData(res, result, 200);
     },
   };

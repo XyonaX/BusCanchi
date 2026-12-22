@@ -14,6 +14,8 @@ export interface AuthUserRecord {
   emailVerified: boolean;
   emailVerifyTokenHash: string | null;
   emailVerifyExpiresAt: Date | null;
+  passwordResetTokenHash: string | null;
+  passwordResetExpiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -60,12 +62,23 @@ export interface AuthRepository {
   findById(userId: string): Promise<AuthUserRecord | null>;
   findByEmail(email: string): Promise<AuthUserRecord | null>;
   findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null>;
+  findByPasswordResetTokenHash(tokenHash: string): Promise<AuthUserRecord | null>;
   createUser(input: CreateAuthUserInput): Promise<AuthUserRecord>;
   markEmailVerified(userId: string): Promise<AuthUserRecord>;
   updateVerificationToken(
     userId: string,
     tokenHash: string,
     expiresAt: Date,
+  ): Promise<AuthUserRecord>;
+  updatePasswordResetToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<AuthUserRecord>;
+  resetPasswordAndRevokeSessions(
+    userId: string,
+    newPasswordHash: string,
+    revokedAt: Date,
   ): Promise<AuthUserRecord>;
   createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord>;
   findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
@@ -97,6 +110,12 @@ export class PrismaAuthRepository implements AuthRepository {
   async findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null> {
     return this.prisma.user.findFirst({
       where: { emailVerifyTokenHash: tokenHash },
+    });
+  }
+
+  async findByPasswordResetTokenHash(tokenHash: string): Promise<AuthUserRecord | null> {
+    return this.prisma.user.findFirst({
+      where: { passwordResetTokenHash: tokenHash },
     });
   }
 
@@ -152,6 +171,44 @@ export class PrismaAuthRepository implements AuthRepository {
         emailVerifyTokenHash: tokenHash,
         emailVerifyExpiresAt: expiresAt,
       },
+    });
+  }
+
+  async updatePasswordResetToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<AuthUserRecord> {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordResetTokenHash: tokenHash,
+        passwordResetExpiresAt: expiresAt,
+      },
+    });
+  }
+
+  async resetPasswordAndRevokeSessions(
+    userId: string,
+    newPasswordHash: string,
+    revokedAt: Date,
+  ): Promise<AuthUserRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash: newPasswordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt },
+      });
+
+      return updatedUser;
     });
   }
 
@@ -259,6 +316,13 @@ export class InMemoryAuthRepository implements AuthRepository {
     return null;
   }
 
+  async findByPasswordResetTokenHash(tokenHash: string): Promise<AuthUserRecord | null> {
+    for (const user of this.users.values()) {
+      if (user.passwordResetTokenHash === tokenHash) return user;
+    }
+    return null;
+  }
+
   async createUser(input: CreateAuthUserInput): Promise<AuthUserRecord> {
     const existing = await this.findByEmail(input.email);
     if (existing) {
@@ -280,6 +344,8 @@ export class InMemoryAuthRepository implements AuthRepository {
       emailVerified: false,
       emailVerifyTokenHash: input.emailVerifyTokenHash,
       emailVerifyExpiresAt: input.emailVerifyExpiresAt,
+      passwordResetTokenHash: null,
+      passwordResetExpiresAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -320,6 +386,46 @@ export class InMemoryAuthRepository implements AuthRepository {
       updatedAt: new Date(),
     };
     this.users.set(userId, updated);
+    return updated;
+  }
+
+  async updatePasswordResetToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<AuthUserRecord> {
+    const user = this.users.get(userId);
+    if (!user) {
+      throw AppError.notFound('User not found');
+    }
+    const updated: AuthUserRecord = {
+      ...user,
+      passwordResetTokenHash: tokenHash,
+      passwordResetExpiresAt: expiresAt,
+      updatedAt: new Date(),
+    };
+    this.users.set(userId, updated);
+    return updated;
+  }
+
+  async resetPasswordAndRevokeSessions(
+    userId: string,
+    newPasswordHash: string,
+    revokedAt: Date,
+  ): Promise<AuthUserRecord> {
+    const user = this.users.get(userId);
+    if (!user) {
+      throw AppError.notFound('User not found');
+    }
+    const updated: AuthUserRecord = {
+      ...user,
+      passwordHash: newPasswordHash,
+      passwordResetTokenHash: null,
+      passwordResetExpiresAt: null,
+      updatedAt: revokedAt,
+    };
+    this.users.set(userId, updated);
+    await this.revokeAllUserRefreshTokens(userId, revokedAt);
     return updated;
   }
 

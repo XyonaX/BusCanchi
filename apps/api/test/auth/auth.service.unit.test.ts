@@ -13,6 +13,10 @@ class SpyEmailDispatcher implements AuthEmailDispatcher {
   async sendVerificationEmail(input: SendVerificationEmailInput): Promise<void> {
     this.outbox.push(input);
   }
+
+  async sendPasswordResetEmail(): Promise<void> {
+    // No-op in registration/verification unit test suite
+  }
 }
 
 function createSubject(initialNow = new Date('2026-12-20T20:00:00.000Z')) {
