@@ -52,7 +52,7 @@ test.describe('Canchi Smoke E2E', () => {
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 
     await page.getByLabel('Deporte').selectOption('FUTBOL_5');
-    await page.getByLabel('Zona').fill('Nueva Córdoba');
+    await page.getByRole('textbox', { name: 'Zona' }).fill('Nueva Córdoba');
     await page.getByRole('button', { name: 'Techadas · LED' }).click();
     await page.getByRole('button', { name: 'Buscar canchas' }).click();
 
