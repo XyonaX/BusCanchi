@@ -18,6 +18,10 @@ class CapturingEmailDispatcher implements AuthEmailDispatcher {
   async sendVerificationEmail(input: SendVerificationEmailInput): Promise<void> {
     this.outbox.push(input);
   }
+
+  async sendPasswordResetEmail(): Promise<void> {
+    // No-op in registration/verification test suite
+  }
 }
 
 const runDbTests = process.env.CI === 'true' || process.env.TEST_WITH_POSTGIS === 'true';

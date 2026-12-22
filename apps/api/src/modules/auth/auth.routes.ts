@@ -1,7 +1,9 @@
 import {
+  forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resendVerificationSchema,
+  resetPasswordSchema,
   verifyEmailSchema,
 } from '@canchi/shared';
 import { Router } from 'express';
@@ -22,6 +24,8 @@ export function createAuthRouter(controller: AuthController): Router {
   router.post('/login', validateBody(loginSchema), controller.login);
   router.post('/refresh', controller.refresh);
   router.post('/logout', controller.logout);
+  router.post('/forgot-password', validateBody(forgotPasswordSchema), controller.forgotPassword);
+  router.post('/reset-password', validateBody(resetPasswordSchema), controller.resetPassword);
   router.get('/me', requireAuth, controller.me);
 
   return router;
