@@ -1,15 +1,33 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Canchi Smoke E2E', () => {
-  test('home page renders without console errors and navigates to /buscar on search submit', async ({
+  test('home page renders without runtime errors and navigates to /buscar on search submit', async ({
     page,
   }) => {
+    const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
+
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') {
+      if (message.type() === 'error' && !message.text().includes('status of 401')) {
         consoleErrors.push(message.text());
       }
     });
+
+    await page.route('**/api/v1/auth/refresh', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'No active session' }),
+      }),
+    );
+    await page.route('**/api/v1/venues/search**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
+      }),
+    );
 
     await page.goto('/');
 
@@ -32,10 +50,26 @@ test.describe('Canchi Smoke E2E', () => {
     expect(currentUrl.searchParams.get('q')).toBe('Nueva Córdoba');
     expect(currentUrl.searchParams.get('filters')).toBe('techada');
 
+    expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 
   test('login page renders accessible form controls', async ({ page }) => {
+    await page.route('**/api/v1/auth/refresh', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'No active session' }),
+      }),
+    );
+    await page.route('**/api/v1/venues/search**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
+      }),
+    );
+
     await page.goto('/login');
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -44,12 +78,25 @@ test.describe('Canchi Smoke E2E', () => {
     await expect(page.getByRole('button', { name: /ingresar|iniciar sesión/i })).toBeVisible();
   });
 
-  test('B2B management panel route renders overview shell', async ({ page }) => {
+  test('unauthenticated access to /gestion redirects to /login', async ({ page }) => {
+    await page.route('**/api/v1/auth/refresh', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'No active session' }),
+      }),
+    );
+    await page.route('**/api/v1/venues/search**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, page: 1, pageSize: 20 }),
+      }),
+    );
+
     await page.goto('/gestion');
 
-    await expect(
-      page.getByRole('heading', { level: 1, name: /Panel de Gestión B2B/i }),
-    ).toBeVisible();
-    await expect(page.getByText(/Sede activa publicada/i)).toBeVisible();
+    await page.waitForURL(/\/login/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 });
