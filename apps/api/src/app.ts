@@ -5,6 +5,11 @@ import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { env } from './config/env';
 import { createHttpLogger, logger as defaultLogger } from './config/logger';
+import { LoggingAdminModerationNotificationDispatcher } from './modules/admin/admin-notification.dispatcher';
+import { createAdminController } from './modules/admin/admin.controller';
+import { PrismaAdminRepository } from './modules/admin/admin.repository';
+import { createAdminRouter } from './modules/admin/admin.routes';
+import { AdminService } from './modules/admin/admin.service';
 import { createAuthController } from './modules/auth/auth.controller';
 import { PrismaAuthRepository } from './modules/auth/auth.repository';
 import { createAuthRouter } from './modules/auth/auth.routes';
@@ -27,6 +32,10 @@ import { PrismaCourtsRepository } from './modules/courts/courts.repository';
 import { createCourtsRouter, createVenueCourtsRouter } from './modules/courts/courts.routes';
 import { CourtsService } from './modules/courts/courts.service';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes';
+import { createMembersController } from './modules/members/members.controller';
+import { PrismaMembersRepository } from './modules/members/members.repository';
+import { createVenueMembersRouter } from './modules/members/members.routes';
+import { MembersService } from './modules/members/members.service';
 import { createOrganizationsController } from './modules/organizations/organizations.controller';
 import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
 import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
@@ -80,6 +89,8 @@ export interface CreateAppOptions {
   pricingService?: PricingService | false;
   availabilityService?: AvailabilityService | false;
   bookingsService?: BookingsService | false;
+  adminService?: AdminService | false;
+  membersService?: MembersService | false;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
@@ -152,7 +163,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.courtsService !== false ||
     options.pricingService !== false ||
     options.availabilityService !== false ||
-    options.bookingsService !== false;
+    options.bookingsService !== false ||
+    options.adminService !== false ||
+    options.membersService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -212,6 +225,26 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use('/v1/venues', createVenueHoursRouter(pricingController, requireVenueRole));
       app.use('/v1/courts', createCourtPricingRulesRouter(pricingController));
       app.use('/v1/pricing-rules', createPricingRulesRouter(pricingController));
+    }
+
+    if (options.adminService !== false) {
+      const activeAdminService =
+        options.adminService ??
+        new AdminService(
+          new PrismaAdminRepository(),
+          activeCacheInvalidator,
+          new LoggingAdminModerationNotificationDispatcher(),
+        );
+      app.use('/v1/admin', createAdminRouter(createAdminController(activeAdminService)));
+    }
+
+    if (options.membersService !== false) {
+      const activeMembersService =
+        options.membersService ?? new MembersService(new PrismaMembersRepository());
+      app.use(
+        '/v1/venues',
+        createVenueMembersRouter(createMembersController(activeMembersService), requireVenueRole),
+      );
     }
 
     // Mount B2B agenda/manual booking routes BEFORE public /:slug so they are never shadowed.
