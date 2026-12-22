@@ -13,6 +13,10 @@ import {
   NodemailerAuthEmailDispatcher,
   NoopAuthEmailDispatcher,
 } from './modules/auth/email.dispatcher';
+import { createAvailabilityController } from './modules/availability/availability.controller';
+import { PrismaAvailabilityRepository } from './modules/availability/availability.repository';
+import { createAvailabilityRouter } from './modules/availability/availability.routes';
+import { AvailabilityService } from './modules/availability/availability.service';
 import { createCourtsController } from './modules/courts/courts.controller';
 import { PrismaCourtsRepository } from './modules/courts/courts.repository';
 import { createCourtsRouter, createVenueCourtsRouter } from './modules/courts/courts.routes';
@@ -40,8 +44,9 @@ import { PrismaVenuesRepository } from './modules/venues/venues.repository';
 import { createVenuesRouter } from './modules/venues/venues.routes';
 import { VenuesService } from './modules/venues/venues.service';
 import {
-  NoopAvailabilityCacheInvalidator,
-  RedisAvailabilityCacheInvalidator,
+  InMemoryAvailabilityCache,
+  RedisAvailabilityCache,
+  type AvailabilityCache,
   type AvailabilityCacheInvalidator,
 } from './shared/cache/availability-cache';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
@@ -66,7 +71,9 @@ export interface CreateAppOptions {
   venuesService?: VenuesService | false;
   courtsService?: CourtsService | false;
   pricingService?: PricingService | false;
+  availabilityService?: AvailabilityService | false;
   rbacRepo?: RbacRepository;
+  availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
@@ -134,14 +141,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.organizationsService !== false ||
     options.venuesService !== false ||
     options.courtsService !== false ||
-    options.pricingService !== false;
+    options.pricingService !== false ||
+    options.availabilityService !== false;
 
   if (shouldMountDomainRoutes) {
-    const activeCacheInvalidator =
-      options.cacheInvalidator ??
-      (env.NODE_ENV === 'test'
-        ? new NoopAvailabilityCacheInvalidator()
-        : new RedisAvailabilityCacheInvalidator());
+    const activeAvailabilityCache =
+      options.availabilityCache ??
+      (env.NODE_ENV === 'test' ? new InMemoryAvailabilityCache() : new RedisAvailabilityCache());
+    const activeCacheInvalidator = options.cacheInvalidator ?? activeAvailabilityCache;
     const activeRbacRepo = options.rbacRepo ?? new PrismaRbacRepository();
     const requireVenueRole = createRequireVenueRole(activeRbacRepo);
     const sharedOrganizationsRepo =
@@ -195,6 +202,18 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use('/v1/venues', createVenueHoursRouter(pricingController, requireVenueRole));
       app.use('/v1/courts', createCourtPricingRulesRouter(pricingController));
       app.use('/v1/pricing-rules', createPricingRulesRouter(pricingController));
+    }
+
+    // Mount public availability & venue slug routes AFTER protected /v1/venues/* routes
+    // so `/mine`, `/:venueId/courts`, and `/:venueId/hours` are never shadowed by `/:slug`.
+    if (options.availabilityService !== false) {
+      const activeAvailabilityService =
+        options.availabilityService ??
+        new AvailabilityService(new PrismaAvailabilityRepository(), activeAvailabilityCache);
+      app.use(
+        '/v1/venues',
+        createAvailabilityRouter(createAvailabilityController(activeAvailabilityService)),
+      );
     }
   }
 
