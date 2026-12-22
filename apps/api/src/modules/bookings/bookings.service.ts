@@ -24,6 +24,10 @@ import {
 } from '../../shared/cache/availability-cache';
 import type { SlotLock } from '../../shared/cache/slot-lock';
 import { AppError } from '../../shared/errors/app-error';
+import {
+  NoopHoldExpirationScheduler,
+  type HoldExpirationScheduler,
+} from '../../queues/hold-expiration.queue';
 import type { CourtsRepository } from '../courts/courts.repository';
 import type { PriceQuoteService } from '../pricing/price-quote.service';
 import type { VenuesRepository } from '../venues/venues.repository';
@@ -92,6 +96,7 @@ export class BookingsService {
   private readonly availabilityCache: AvailabilityCache;
   private readonly notificationDispatcher: BookingNotificationDispatcher;
   private readonly nowProvider: () => Date;
+  private readonly holdExpirationScheduler: HoldExpirationScheduler;
 
   constructor(
     bookingsRepo: BookingsRepository,
@@ -102,6 +107,7 @@ export class BookingsService {
     availabilityCache: AvailabilityCache,
     notificationDispatcher: BookingNotificationDispatcher,
     nowProvider: () => Date = () => new Date(),
+    holdExpirationScheduler: HoldExpirationScheduler = new NoopHoldExpirationScheduler(),
   ) {
     this.bookingsRepo = bookingsRepo;
     this.courtsRepo = courtsRepo;
@@ -111,6 +117,7 @@ export class BookingsService {
     this.availabilityCache = availabilityCache;
     this.notificationDispatcher = notificationDispatcher;
     this.nowProvider = nowProvider;
+    this.holdExpirationScheduler = holdExpirationScheduler;
   }
 
   private async invalidateDatesForRange(
@@ -185,6 +192,11 @@ export class BookingsService {
       });
 
       await this.invalidateDatesForRange(venue.id, startsAt, endsAt);
+      try {
+        await this.holdExpirationScheduler.scheduleHoldExpiration(created.id, expiresAt);
+      } catch {
+        // Best-effort scheduling; the 30s BullMQ sweep guarantees eventual expiration.
+      }
       return toBookingSummaryDto(created);
     } catch (err) {
       await this.slotLock.release(court.id, startsAt, lockToken);
