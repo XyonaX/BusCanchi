@@ -40,7 +40,7 @@ test.describe('Canchi Smoke E2E', () => {
     await expect(
       page.getByRole('heading', {
         level: 1,
-        name: /Reservá tu cancha de pádel o fútbol al instante/i,
+        name: /Tu próximo partido\s*empieza acá\./i,
       }),
     ).toBeVisible();
 
@@ -51,10 +51,10 @@ test.describe('Canchi Smoke E2E', () => {
     await page.getByRole('button', { name: 'Cambiar a modo claro' }).click();
     await expect(page.locator('html')).not.toHaveClass(/dark/);
 
-    await page.getByRole('button', { name: 'Fútbol 5' }).click();
-    await page.getByLabel('Zona o localidad').fill('Nueva Córdoba');
-    await page.getByRole('button', { name: 'Techada' }).click();
-    await page.getByRole('button', { name: 'Buscar canchas disponibles' }).click();
+    await page.getByLabel('Deporte').selectOption('FUTBOL_5');
+    await page.getByLabel('Zona').fill('Nueva Córdoba');
+    await page.getByRole('button', { name: 'Techadas · LED' }).click();
+    await page.getByRole('button', { name: 'Buscar canchas' }).click();
 
     await page.waitForURL(/\/buscar\?/);
     const currentUrl = new URL(page.url());

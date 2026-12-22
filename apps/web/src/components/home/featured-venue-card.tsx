@@ -25,11 +25,11 @@ export interface FeaturedVenueCardProps {
 
 export function FeaturedVenueCard({ venue }: FeaturedVenueCardProps) {
   return (
-    <Card className="group flex flex-col overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]">
+    <Card className="group flex flex-col overflow-hidden transition-all duration-200 hover:-translate-y-1 hover:border-border-strong hover:shadow-(--shadow-card-hover)">
       {/* Architectural 16:9 court header (zero broken external images, crisp LCP) */}
       <div
         className={cn(
-          'relative aspect-video w-full overflow-hidden bg-gradient-to-br p-4 text-text-inverse',
+          'relative aspect-video w-full overflow-hidden bg-linear-to-br p-4 text-text-inverse',
           THEME_GRADIENTS[venue.accentTheme],
         )}
       >

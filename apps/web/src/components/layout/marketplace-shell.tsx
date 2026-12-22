@@ -133,7 +133,7 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
 
       <nav
         aria-label="Navegación móvil"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border-default bg-surface-card pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-overlay)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border-default bg-surface-card pb-[env(safe-area-inset-bottom)] shadow-(--shadow-overlay) md:hidden"
       >
         <ul className="grid grid-cols-4">
           {MARKETPLACE_NAV_ITEMS.map((item) => {
@@ -145,7 +145,7 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition-colors duration-150',
-                    'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-primary',
+                    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-primary',
                     active
                       ? 'text-brand-primary'
                       : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary',

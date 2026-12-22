@@ -155,7 +155,7 @@ export const POPULAR_ZONES: readonly PopularZoneItem[] = [
 ] as const;
 
 export interface SearchQueryInput {
-  sport: SportTypeValue;
+  sport: SportTypeValue | 'ALL';
   location: string;
   date: string;
   timeWindow: string;
@@ -165,7 +165,9 @@ export interface SearchQueryInput {
 
 export function buildSearchUrl(input: SearchQueryInput): string {
   const params = new URLSearchParams();
-  params.set('sport', input.sport);
+  if (input.sport && input.sport !== 'ALL') {
+    params.set('sport', input.sport);
+  }
 
   const cleanLocation = input.location.trim();
   if (cleanLocation) {
