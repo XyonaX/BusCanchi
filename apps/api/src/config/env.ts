@@ -17,6 +17,7 @@ const envSchema = z
     WEB_URL: z.string().url().default('http://localhost:3000'),
     TRUST_PROXY: z.string().optional(),
     DATABASE_URL: z.string().min(1).optional(),
+    DIRECT_URL: z.string().min(1).optional(),
     REDIS_URL: z.string().min(1).optional(),
     JWT_ACCESS_SECRET: z.string().optional(),
     JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
@@ -68,6 +69,10 @@ const envSchema = z
       WEB_URL: val.WEB_URL,
       TRUST_PROXY: parseTrustProxy(val.TRUST_PROXY),
       DATABASE_URL:
+        val.DATABASE_URL ??
+        'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
+      DIRECT_URL:
+        val.DIRECT_URL ??
         val.DATABASE_URL ??
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
       REDIS_URL: val.REDIS_URL ?? 'redis://localhost:6379',

@@ -132,6 +132,7 @@ jobs:
     env:
       NODE_ENV: test
       DATABASE_URL: postgresql://canchi:canchi_ci_password@localhost:5432/canchi_test
+      DIRECT_URL: postgresql://canchi:canchi_ci_password@localhost:5432/canchi_test
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long
       JWT_REFRESH_SECRET: ci_refresh_secret_min_32_characters_long
