@@ -59,6 +59,11 @@ import { PrismaVenuesRepository } from './modules/venues/venues.repository';
 import { createVenuesRouter } from './modules/venues/venues.routes';
 import { VenuesService } from './modules/venues/venues.service';
 import {
+  BullMqHoldExpirationScheduler,
+  NoopHoldExpirationScheduler,
+  type HoldExpirationScheduler,
+} from './queues/hold-expiration.queue';
+import {
   InMemoryAvailabilityCache,
   RedisAvailabilityCache,
   type AvailabilityCache,
@@ -95,6 +100,7 @@ export interface CreateAppOptions {
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
   slotLock?: SlotLock;
+  holdExpirationScheduler?: HoldExpirationScheduler;
   rateLimitStore?: RateLimitStore | false;
   rateLimitOverrides?: {
     authMax?: number;
@@ -256,6 +262,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const activeSlotLock =
         options.slotLock ??
         (env.NODE_ENV === 'test' ? new InMemorySlotLock() : new RedisSlotLock());
+      const activeHoldExpirationScheduler =
+        options.holdExpirationScheduler ??
+        (env.NODE_ENV === 'test'
+          ? new NoopHoldExpirationScheduler()
+          : new BullMqHoldExpirationScheduler());
       const activeBookingsService =
         options.bookingsService ??
         new BookingsService(
@@ -271,6 +282,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
           activeSlotLock,
           activeAvailabilityCache,
           new LoggingBookingNotificationDispatcher(),
+          () => new Date(),
+          activeHoldExpirationScheduler,
         );
       const bookingsController = createBookingsController(activeBookingsService);
       app.use('/v1/bookings', createBookingsRouter(bookingsController));
