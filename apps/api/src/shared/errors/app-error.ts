@@ -36,6 +36,14 @@ export class AppError extends Error {
     return new AppError(429, code, message);
   }
 
+  static badGateway(
+    message = 'Upstream service error',
+    details?: unknown,
+    code = 'bad_gateway',
+  ): AppError {
+    return new AppError(502, code, message, details);
+  }
+
   static serviceUnavailable(
     message = 'Service temporarily unavailable',
     details?: unknown,

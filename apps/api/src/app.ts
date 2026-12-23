@@ -45,6 +45,18 @@ import { createOrganizationsController } from './modules/organizations/organizat
 import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
 import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
 import { OrganizationsService } from './modules/organizations/organizations.service';
+import {
+  HttpMercadoPagoGateway,
+  MockMercadoPagoGateway,
+  NoopSellerTokenResolver,
+} from './modules/payments/payment-gateway';
+import { createPaymentsController } from './modules/payments/payments.controller';
+import { PrismaPaymentsRepository } from './modules/payments/payments.repository';
+import {
+  createMercadoPagoWebhookRouter,
+  createPaymentsRouter,
+} from './modules/payments/payments.routes';
+import { PaymentsService } from './modules/payments/payments.service';
 import { PrismaOperatingHoursRepository } from './modules/pricing/operating-hours.repository';
 import { createPricingController } from './modules/pricing/pricing.controller';
 import {
@@ -110,6 +122,7 @@ export interface CreateAppOptions {
   kpisCache?: KpisCache;
   receiptsService?: ReceiptsService | false;
   receiptStorage?: ReceiptStorage;
+  paymentsService?: PaymentsService | false;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
@@ -187,7 +200,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.adminService !== false ||
     options.membersService !== false ||
     options.kpisService !== false ||
-    options.receiptsService !== false;
+    options.receiptsService !== false ||
+    options.paymentsService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -287,6 +301,28 @@ export function createApp(options: CreateAppOptions = {}): Express {
         '/v1/bookings',
         createReceiptsRouter(createReceiptsController(activeReceiptsService)),
       );
+    }
+
+    if (options.paymentsService !== false) {
+      const activeGateway = env.MP_ACCESS_TOKEN
+        ? new HttpMercadoPagoGateway({ platformAccessToken: env.MP_ACCESS_TOKEN })
+        : new MockMercadoPagoGateway();
+      const activePaymentsService =
+        options.paymentsService ??
+        new PaymentsService(
+          new PrismaPaymentsRepository(),
+          activeGateway,
+          new NoopSellerTokenResolver(),
+          {
+            webUrl: env.WEB_URL,
+            apiPublicUrl: env.WEB_URL,
+            webhookSecret: env.MP_WEBHOOK_SECRET,
+            marketplaceFeePercent: env.MP_MARKETPLACE_FEE_PERCENT,
+          },
+        );
+      const paymentsController = createPaymentsController(activePaymentsService);
+      app.use('/v1/payments', createPaymentsRouter(paymentsController));
+      app.use('/v1/webhooks/mercadopago', createMercadoPagoWebhookRouter(paymentsController));
     }
 
     // Mount B2B agenda/manual booking routes BEFORE public /:slug so they are never shadowed.

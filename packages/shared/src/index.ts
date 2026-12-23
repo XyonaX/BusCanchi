@@ -10,3 +10,4 @@ export * from './availability';
 export * from './bookings';
 export * from './admin-and-members';
 export * from './kpis';
+export * from './payments';
