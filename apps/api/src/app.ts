@@ -80,6 +80,15 @@ import { createVenuesController } from './modules/venues/venues.controller';
 import { PrismaVenuesRepository } from './modules/venues/venues.repository';
 import { createVenuesRouter } from './modules/venues/venues.routes';
 import { VenuesService } from './modules/venues/venues.service';
+import { createVenuePhotosController } from './modules/venues/venue-photos.controller';
+import { PrismaVenuePhotosRepository } from './modules/venues/venue-photos.repository';
+import { createVenuePhotosRouter } from './modules/venues/venue-photos.routes';
+import { VenuePhotosService } from './modules/venues/venue-photos.service';
+import {
+  InMemoryObjectStorage,
+  SupabaseObjectStorage,
+  type ObjectStorage,
+} from './shared/storage/object-storage';
 import {
   BullMqHoldExpirationScheduler,
   NoopHoldExpirationScheduler,
@@ -112,6 +121,8 @@ export interface CreateAppOptions {
   searchService?: SearchService | false;
   organizationsService?: OrganizationsService | false;
   venuesService?: VenuesService | false;
+  venuePhotosService?: VenuePhotosService | false;
+  objectStorage?: ObjectStorage;
   courtsService?: CourtsService | false;
   pricingService?: PricingService | false;
   availabilityService?: AvailabilityService | false;
@@ -193,6 +204,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const shouldMountDomainRoutes =
     options.organizationsService !== false ||
     options.venuesService !== false ||
+    options.venuePhotosService !== false ||
     options.courtsService !== false ||
     options.pricingService !== false ||
     options.availabilityService !== false ||
@@ -235,6 +247,32 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use(
         '/v1/venues',
         createVenuesRouter(createVenuesController(activeVenuesService), requireVenueRole),
+      );
+    }
+
+    if (options.venuePhotosService !== false) {
+      const activeObjectStorage =
+        options.objectStorage ??
+        (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
+          ? new SupabaseObjectStorage({
+              supabaseUrl: env.SUPABASE_URL,
+              serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+              bucket: env.SUPABASE_STORAGE_BUCKET,
+            })
+          : new InMemoryObjectStorage());
+      const activeVenuePhotosService =
+        options.venuePhotosService ??
+        new VenuePhotosService(
+          new PrismaVenuePhotosRepository(),
+          activeObjectStorage,
+          activeCacheInvalidator,
+        );
+      app.use(
+        '/v1/venues',
+        createVenuePhotosRouter(
+          createVenuePhotosController(activeVenuePhotosService),
+          requireVenueRole,
+        ),
       );
     }
 

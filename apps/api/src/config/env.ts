@@ -38,6 +38,13 @@ const envSchema = z
     MP_WEBHOOK_SECRET: z.string().optional(),
     MP_MARKETPLACE_FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
     MP_TOKEN_ENCRYPTION_KEY: z.string().optional(),
+    SUPABASE_URL: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith('https://'), 'SUPABASE_URL must use https://')
+      .optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+    SUPABASE_STORAGE_BUCKET: z.string().min(1).default('canchi-media'),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV === 'production') {
@@ -101,6 +108,9 @@ const envSchema = z
       MP_WEBHOOK_SECRET: val.MP_WEBHOOK_SECRET || undefined,
       MP_MARKETPLACE_FEE_PERCENT: val.MP_MARKETPLACE_FEE_PERCENT,
       MP_TOKEN_ENCRYPTION_KEY: val.MP_TOKEN_ENCRYPTION_KEY || undefined,
+      SUPABASE_URL: val.SUPABASE_URL || undefined,
+      SUPABASE_SERVICE_ROLE_KEY: val.SUPABASE_SERVICE_ROLE_KEY || undefined,
+      SUPABASE_STORAGE_BUCKET: val.SUPABASE_STORAGE_BUCKET,
     };
   });
 
