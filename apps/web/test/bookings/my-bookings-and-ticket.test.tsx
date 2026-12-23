@@ -152,7 +152,7 @@ describe('BookingTicketView (FE-018)', () => {
     const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/receipt.pdf')) {
-        return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+        return new Response('%PDF-1.4', {
           status: 200,
           headers: { 'Content-Type': 'application/pdf' },
         });
@@ -166,8 +166,16 @@ describe('BookingTicketView (FE-018)', () => {
 
     const createObjectUrl = vi.fn().mockReturnValue('blob:mock-pdf');
     const revokeObjectUrl = vi.fn();
-    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectUrl });
-    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectUrl });
+    if (typeof URL.createObjectURL === 'function') {
+      vi.spyOn(URL, 'createObjectURL').mockImplementation(createObjectUrl);
+    } else {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectUrl });
+    }
+    if (typeof URL.revokeObjectURL === 'function') {
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(revokeObjectUrl);
+    } else {
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectUrl });
+    }
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const user = userEvent.setup();
@@ -197,5 +205,6 @@ describe('BookingTicketView (FE-018)', () => {
       expect(createObjectUrl).toHaveBeenCalledTimes(1);
       expect(anchorClick).toHaveBeenCalledTimes(1);
     });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
