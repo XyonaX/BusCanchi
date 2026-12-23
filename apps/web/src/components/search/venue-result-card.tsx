@@ -9,6 +9,9 @@ import { SPORT_LABELS, SURFACE_LABELS } from './search-demo-data';
 
 export interface VenueResultCardProps {
   venue: SearchVenueCardDto;
+  isHighlighted?: boolean;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }
 
 function formatDistanceLabel(distanceKm: number | null): string | null {
@@ -16,16 +19,29 @@ function formatDistanceLabel(distanceKm: number | null): string | null {
   return `A ${distanceKm.toFixed(1).replace('.', ',')} km`;
 }
 
-export function VenueResultCard({ venue }: VenueResultCardProps) {
+export function VenueResultCard({
+  venue,
+  isHighlighted = false,
+  onMouseEnter,
+  onMouseLeave,
+}: VenueResultCardProps) {
   const distanceLabel = formatDistanceLabel(venue.distanceKm);
   const depositCents = calculateDepositCents(venue.minPriceCents, venue.depositPercent);
   const locationParts = [venue.neighborhood, venue.city, venue.province].filter(Boolean);
 
   return (
     <article
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocus={onMouseEnter}
+      onBlur={onMouseLeave}
+      data-highlighted={isHighlighted ? 'true' : 'false'}
       className={cn(
-        'group flex h-full flex-col overflow-hidden rounded-xl border border-border-default bg-surface-card',
-        'transition-all duration-150 hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]',
+        'group flex h-full flex-col overflow-hidden rounded-xl border bg-surface-card',
+        'transition-all duration-150 hover:shadow-[var(--shadow-card-hover)]',
+        isHighlighted
+          ? 'border-brand-primary ring-2 ring-brand-primary/30 shadow-[var(--shadow-card-hover)]'
+          : 'border-border-default hover:border-border-strong',
       )}
     >
       {/* 16:9 media header */}
@@ -51,11 +67,7 @@ export function VenueResultCard({ venue }: VenueResultCardProps) {
 
         <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
           {venue.sports.slice(0, 2).map((sport) => (
-            <Badge
-              key={sport}
-              variant="neutral"
-              className="bg-white/95 text-text-primary shadow-xs"
-            >
+            <Badge key={sport} variant="neutral" className="bg-white/95 text-slate-900 shadow-xs">
               {SPORT_LABELS[sport]}
             </Badge>
           ))}

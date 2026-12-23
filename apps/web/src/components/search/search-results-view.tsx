@@ -5,14 +5,19 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
+  List,
+  Map as MapIcon,
   MapPin,
   SearchX,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Select, Skeleton } from '@/components/ui';
+import { cn } from '@/lib/cn';
+import { useSearchMapStore } from '@/stores/search-map-store';
 import { filterDemoVenues, SORT_OPTIONS, SPORT_LABELS, SURFACE_LABELS } from './search-demo-data';
 import { SearchFiltersPanel } from './search-filters-panel';
 import {
@@ -23,6 +28,22 @@ import {
   type SearchFilterState,
 } from './search-url-state';
 import { VenueResultCard } from './venue-result-card';
+
+const SearchResultsMap = dynamic(
+  () => import('./search-results-map').then((mod) => mod.SearchResultsMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-label="Cargando mapa"
+        className="flex h-[520px] w-full items-center justify-center rounded-2xl border border-border-default bg-surface-muted lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
+      >
+        <Skeleton className="h-full w-full rounded-2xl" />
+      </div>
+    ),
+  },
+);
 
 interface ActiveChip {
   key: string;
@@ -44,6 +65,20 @@ export function SearchResultsView() {
   const [results, setResults] = useState<PaginatedResponse<SearchVenueCardDto> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(false);
+
+  const viewMode = useSearchMapStore((s) => s.viewMode);
+  const setViewMode = useSearchMapStore((s) => s.setViewMode);
+  const hoveredVenueId = useSearchMapStore((s) => s.hoveredVenueId);
+  const selectedVenueId = useSearchMapStore((s) => s.selectedVenueId);
+  const setHoveredVenueId = useSearchMapStore((s) => s.setHoveredVenueId);
+
+  const isMapViewFromQuery = searchParams.get('vista') === 'mapa';
+
+  useEffect(() => {
+    if (isMapViewFromQuery) {
+      setViewMode('map');
+    }
+  }, [isMapViewFromQuery, setViewMode]);
 
   const updateFilters = useCallback(
     (patch: Partial<SearchFilterState>) => {
@@ -197,6 +232,42 @@ export function SearchResultsView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {/* Mobile / Tablet Lista-Mapa toggle */}
+          <div
+            role="group"
+            aria-label="Modo de visualización"
+            className="inline-flex rounded-lg border border-border-default bg-surface-muted p-1 xl:hidden"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+              className={cn(
+                'inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors',
+                viewMode === 'list'
+                  ? 'bg-surface-card text-brand-primary-text shadow-xs'
+                  : 'text-text-secondary hover:text-text-primary',
+              )}
+            >
+              <List className="h-4 w-4" aria-hidden="true" />
+              <span>Lista</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'map'}
+              onClick={() => setViewMode('map')}
+              className={cn(
+                'inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors',
+                viewMode === 'map'
+                  ? 'bg-surface-card text-brand-primary-text shadow-xs'
+                  : 'text-text-secondary hover:text-text-primary',
+              )}
+            >
+              <MapIcon className="h-4 w-4" aria-hidden="true" />
+              <span>Mapa</span>
+            </button>
+          </div>
+
           <Button
             type="button"
             variant="secondary"
@@ -259,103 +330,128 @@ export function SearchResultsView() {
         />
 
         <div className="min-w-0 flex-1">
-          {isLoading ? (
-            <div
-              role="status"
-              aria-busy="true"
-              aria-label="Cargando resultados"
-              className="grid grid-cols-1 gap-5 md:grid-cols-2"
-            >
-              {[1, 2, 3, 4].map((idx) => (
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-6',
+              'xl:grid-cols-[minmax(0,1fr)_minmax(380px,440px)]',
+            )}
+          >
+            <div className={cn(viewMode === 'map' && 'hidden xl:block')}>
+              {isLoading ? (
                 <div
-                  key={idx}
-                  className="overflow-hidden rounded-xl border border-border-default bg-surface-card"
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Cargando resultados"
+                  className="grid grid-cols-1 gap-5 md:grid-cols-2"
                 >
-                  <Skeleton className="aspect-video w-full rounded-none" />
-                  <div className="flex flex-col gap-3 p-4">
-                    <Skeleton className="h-6 w-2/3" />
-                    <Skeleton className="h-4 w-1/2" />
-                    <div className="flex gap-2">
-                      <Skeleton className="h-12 w-16" />
-                      <Skeleton className="h-12 w-16" />
+                  {[1, 2, 3, 4].map((idx) => (
+                    <div
+                      key={idx}
+                      className="overflow-hidden rounded-xl border border-border-default bg-surface-card"
+                    >
+                      <Skeleton className="aspect-video w-full rounded-none" />
+                      <div className="flex flex-col gap-3 p-4">
+                        <Skeleton className="h-6 w-2/3" />
+                        <Skeleton className="h-4 w-1/2" />
+                        <div className="flex gap-2">
+                          <Skeleton className="h-12 w-16" />
+                          <Skeleton className="h-12 w-16" />
+                        </div>
+                      </div>
                     </div>
+                  ))}
+                </div>
+              ) : results && results.data.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    {results.data.map((venue) => (
+                      <VenueResultCard
+                        key={venue.id}
+                        venue={venue}
+                        isHighlighted={venue.id === hoveredVenueId || venue.id === selectedVenueId}
+                        onMouseEnter={() => setHoveredVenueId(venue.id)}
+                        onMouseLeave={() => setHoveredVenueId(null)}
+                      />
+                    ))}
+                  </div>
+
+                  {results.meta.totalPages > 1 && (
+                    <nav
+                      aria-label="Paginación de resultados"
+                      className="mt-8 flex items-center justify-center gap-3"
+                    >
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!results.meta.hasPrevPage}
+                        leftIcon={<ChevronLeft className="h-4 w-4" />}
+                        onClick={() => updateFilters({ page: filters.page - 1 })}
+                        className="min-h-12"
+                      >
+                        Anterior
+                      </Button>
+                      <span className="px-2 text-sm font-semibold text-text-secondary tabular-nums">
+                        Página {results.meta.page} de {results.meta.totalPages}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!results.meta.hasNextPage}
+                        rightIcon={<ChevronRight className="h-4 w-4" />}
+                        onClick={() => updateFilters({ page: filters.page + 1 })}
+                        className="min-h-12"
+                      >
+                        Siguiente
+                      </Button>
+                    </nav>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-border-default bg-surface-card px-6 py-14 text-center">
+                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-border-default bg-surface-canvas text-text-secondary">
+                    <SearchX className="h-7 w-7" aria-hidden="true" />
+                  </div>
+                  <h2 className="font-display text-xl font-bold text-text-primary">
+                    No encontramos canchas con esos filtros
+                  </h2>
+                  <p className="mt-2 max-w-md text-sm text-text-secondary sm:text-base">
+                    Probá ampliar el radio de búsqueda o quitar alguno de los filtros activos para
+                    ver más complejos disponibles.
+                  </p>
+                  <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                    {filters.radiusKm < 100 && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => updateFilters({ radiusKm: nextRadius })}
+                        className="min-h-12 tabular-nums"
+                      >
+                        Ampliar radio a {nextRadius} km
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={resetFilters}
+                      className="min-h-12"
+                    >
+                      Limpiar filtros
+                    </Button>
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : results && results.data.length > 0 ? (
-            <>
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                {results.data.map((venue) => (
-                  <VenueResultCard key={venue.id} venue={venue} />
-                ))}
-              </div>
-
-              {results.meta.totalPages > 1 && (
-                <nav
-                  aria-label="Paginación de resultados"
-                  className="mt-8 flex items-center justify-center gap-3"
-                >
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={!results.meta.hasPrevPage}
-                    leftIcon={<ChevronLeft className="h-4 w-4" />}
-                    onClick={() => updateFilters({ page: filters.page - 1 })}
-                    className="min-h-12"
-                  >
-                    Anterior
-                  </Button>
-                  <span className="px-2 text-sm font-semibold text-text-secondary tabular-nums">
-                    Página {results.meta.page} de {results.meta.totalPages}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={!results.meta.hasNextPage}
-                    rightIcon={<ChevronRight className="h-4 w-4" />}
-                    onClick={() => updateFilters({ page: filters.page + 1 })}
-                    className="min-h-12"
-                  >
-                    Siguiente
-                  </Button>
-                </nav>
               )}
-            </>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-border-default bg-surface-card px-6 py-14 text-center">
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-border-default bg-surface-canvas text-text-secondary">
-                <SearchX className="h-7 w-7" aria-hidden="true" />
-              </div>
-              <h2 className="font-display text-xl font-bold text-text-primary">
-                No encontramos canchas con esos filtros
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-text-secondary sm:text-base">
-                Probá ampliar el radio de búsqueda o quitar alguno de los filtros activos para ver
-                más complejos disponibles.
-              </p>
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                {filters.radiusKm < 100 && (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    onClick={() => updateFilters({ radiusKm: nextRadius })}
-                    className="min-h-12 tabular-nums"
-                  >
-                    Ampliar radio a {nextRadius} km
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={resetFilters}
-                  className="min-h-12"
-                >
-                  Limpiar filtros
-                </Button>
-              </div>
             </div>
-          )}
+
+            {/* Interactive Leaflet map (split-view on desktop xl+, toggled on mobile/tablet) */}
+            <div className={cn(viewMode === 'list' ? 'hidden xl:block' : 'block')}>
+              <SearchResultsMap
+                venues={results?.data ?? []}
+                centerLat={filters.lat}
+                centerLng={filters.lng}
+                onSearchThisArea={(lat, lng, radiusKm) => updateFilters({ lat, lng, radiusKm })}
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>
