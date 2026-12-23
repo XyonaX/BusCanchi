@@ -11,6 +11,9 @@ const TABS = [
 
 export function AuthTabs() {
   const pathname = usePathname() ?? '/login';
+  if (pathname !== '/login' && pathname !== '/registro') {
+    return null;
+  }
 
   return (
     <div
