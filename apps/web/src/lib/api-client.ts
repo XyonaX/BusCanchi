@@ -1,9 +1,12 @@
 import type {
   AuthSessionDto,
+  ForgotPasswordInput,
   LoginInput,
   PublicUserDto,
   RegisterInput,
   ResendVerificationInput,
+  ResetPasswordInput,
+  VerifyEmailInput,
 } from '@canchi/shared';
 
 export interface ApiErrorPayload {
@@ -295,6 +298,24 @@ export const authApi = {
 
   resendVerification(input: ResendVerificationInput): Promise<{ sent: true; message: string }> {
     return apiClient.post<{ sent: true; message: string }>('/auth/resend-verification', input, {
+      skipAuthRefresh: true,
+    });
+  },
+
+  verifyEmail(input: VerifyEmailInput): Promise<{ user: PublicUserDto; verified: true }> {
+    return apiClient.post<{ user: PublicUserDto; verified: true }>('/auth/verify-email', input, {
+      skipAuthRefresh: true,
+    });
+  },
+
+  forgotPassword(input: ForgotPasswordInput): Promise<{ sent: true; message: string }> {
+    return apiClient.post<{ sent: true; message: string }>('/auth/forgot-password', input, {
+      skipAuthRefresh: true,
+    });
+  },
+
+  resetPassword(input: ResetPasswordInput): Promise<{ reset: true; message: string }> {
+    return apiClient.post<{ reset: true; message: string }>('/auth/reset-password', input, {
       skipAuthRefresh: true,
     });
   },
