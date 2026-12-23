@@ -32,6 +32,12 @@ const envSchema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
     EMAIL_FROM: z.string().min(1).default('Canchi <no-reply@canchi.local>'),
+    MP_ACCESS_TOKEN: z.string().optional(),
+    MP_CLIENT_ID: z.string().optional(),
+    MP_CLIENT_SECRET: z.string().optional(),
+    MP_WEBHOOK_SECRET: z.string().optional(),
+    MP_MARKETPLACE_FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
+    MP_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV === 'production') {
@@ -89,6 +95,12 @@ const envSchema = z
       SMTP_USER: val.SMTP_USER || undefined,
       SMTP_PASS: val.SMTP_PASS || undefined,
       EMAIL_FROM: val.EMAIL_FROM,
+      MP_ACCESS_TOKEN: val.MP_ACCESS_TOKEN || undefined,
+      MP_CLIENT_ID: val.MP_CLIENT_ID || undefined,
+      MP_CLIENT_SECRET: val.MP_CLIENT_SECRET || undefined,
+      MP_WEBHOOK_SECRET: val.MP_WEBHOOK_SECRET || undefined,
+      MP_MARKETPLACE_FEE_PERCENT: val.MP_MARKETPLACE_FEE_PERCENT,
+      MP_TOKEN_ENCRYPTION_KEY: val.MP_TOKEN_ENCRYPTION_KEY || undefined,
     };
   });
 
