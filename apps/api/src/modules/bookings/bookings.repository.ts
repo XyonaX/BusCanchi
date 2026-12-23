@@ -98,6 +98,17 @@ export interface CreateManualBookingData {
   paidAt: Date | null;
 }
 
+export interface UpdateBookingOperationalStatusData {
+  bookingId: string;
+  venueId: string;
+  organizationId: string;
+  actorId: string;
+  previousStatus: BookingStatus;
+  nextStatus: BookingStatus;
+  reason: string | null;
+  now: Date;
+}
+
 export interface BookingsRepository {
   createHoldBooking(data: CreateHoldBookingData): Promise<BookingWithContextRecord>;
   createManualBooking(data: CreateManualBookingData): Promise<BookingWithContextRecord>;
@@ -111,6 +122,9 @@ export interface BookingsRepository {
     bookingId: string,
     cancelledAt: Date,
     cancelReason: string | null,
+  ): Promise<BookingWithContextRecord | null>;
+  updateOperationalStatus(
+    data: UpdateBookingOperationalStatusData,
   ): Promise<BookingWithContextRecord | null>;
   listVenueAgenda(
     venueId: string,
@@ -445,6 +459,63 @@ export class PrismaBookingsRepository implements BookingsRepository {
       bookings: bookings.map(mapBookingRow),
     };
   }
+
+  async updateOperationalStatus(
+    data: UpdateBookingOperationalStatusData,
+  ): Promise<BookingWithContextRecord | null> {
+    return this.client.$transaction(async (tx) => {
+      const existing = await tx.booking.findUnique({
+        where: { id: data.bookingId },
+        select: { id: true, status: true },
+      });
+      if (!existing) return null;
+
+      const updated = await tx.booking.update({
+        where: { id: data.bookingId },
+        data: {
+          status: data.nextStatus,
+          ...(data.nextStatus === BookingStatus.CANCELLED
+            ? {
+                cancelledAt: data.now,
+                cancelReason: data.reason,
+                expiresAt: null,
+              }
+            : {}),
+        },
+        select: BOOKING_WITH_CONTEXT_SELECT,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: data.actorId,
+          organizationId: data.organizationId,
+          venueId: data.venueId,
+          entityType: 'Booking',
+          entityId: data.bookingId,
+          action: 'booking.status_changed',
+          previousState: { status: data.previousStatus },
+          newState: { status: data.nextStatus },
+          reason: data.reason,
+        },
+      });
+
+      return mapBookingRow(updated);
+    });
+  }
+}
+
+export interface InMemoryAuditLogRecord {
+  id: string;
+  actorId: string;
+  organizationId: string;
+  venueId: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  previousState: { status: BookingStatus };
+  newState: { status: BookingStatus };
+  reason: string | null;
+  createdAt: Date;
 }
 
 export interface InMemoryPaymentRecord {
@@ -466,6 +537,7 @@ export class InMemoryBookingsRepository implements BookingsRepository {
   private readonly nowProvider: () => number;
 
   readonly payments: InMemoryPaymentRecord[] = [];
+  readonly auditLogs: InMemoryAuditLogRecord[] = [];
 
   constructor(nowProvider: () => number = () => Date.now()) {
     this.nowProvider = nowProvider;
@@ -712,5 +784,42 @@ export class InMemoryBookingsRepository implements BookingsRepository {
       .map((b) => ({ ...b }));
 
     return { courts, bookings };
+  }
+
+  async updateOperationalStatus(
+    data: UpdateBookingOperationalStatusData,
+  ): Promise<BookingWithContextRecord | null> {
+    const existing = this.bookings.get(data.bookingId);
+    if (!existing) return null;
+
+    const updated: BookingWithContextRecord = {
+      ...existing,
+      status: data.nextStatus,
+      ...(data.nextStatus === BookingStatus.CANCELLED
+        ? {
+            cancelledAt: data.now,
+            cancelReason: data.reason,
+            expiresAt: null,
+          }
+        : {}),
+      updatedAt: data.now,
+    };
+    this.bookings.set(data.bookingId, updated);
+
+    this.auditLogs.push({
+      id: randomUUID(),
+      actorId: data.actorId,
+      organizationId: data.organizationId,
+      venueId: data.venueId,
+      entityType: 'Booking',
+      entityId: data.bookingId,
+      action: 'booking.status_changed',
+      previousState: { status: data.previousStatus },
+      newState: { status: data.nextStatus },
+      reason: data.reason,
+      createdAt: data.now,
+    });
+
+    return { ...updated };
   }
 }
