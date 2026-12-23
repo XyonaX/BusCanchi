@@ -243,49 +243,44 @@ export function SearchFiltersPanel({
 
   return (
     <>
-      {/* Desktop sidebar */}
-      <aside
-        aria-label="Filtros de búsqueda"
-        className="hidden h-fit w-72 shrink-0 rounded-xl border border-border-default bg-surface-card p-5 lg:block"
-      >
-        <h2 className="mb-4 font-display text-lg font-bold text-text-primary">Filtros</h2>
-        <FiltersFormContent filters={filters} onChange={onChange} onReset={onReset} />
-      </aside>
-
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Filtros de búsqueda"
-          className="fixed inset-0 z-50 flex lg:hidden"
+          className="fixed inset-0 z-50 flex justify-end"
         >
           <button
             type="button"
             aria-label="Cerrar filtros"
             onClick={onCloseMobile}
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            className="fixed inset-0 cursor-pointer bg-slate-950/50 backdrop-blur-[2px]"
           />
-          <div className="relative z-10 flex h-full w-full max-w-sm flex-col overflow-y-auto bg-surface-card p-5 shadow-[var(--shadow-overlay)]">
-            <div className="mb-4 flex items-center justify-between border-b border-border-default pb-3">
-              <h2 className="font-display text-lg font-bold text-text-primary">Filtros</h2>
+          <div className="relative z-10 flex h-full w-full max-w-sm flex-col border-l border-border-default bg-surface-card shadow-[var(--shadow-overlay)]">
+            <div className="flex items-center justify-between border-b border-border-default px-5 py-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-text-primary">Filtros</h2>
+                <p className="text-xs text-text-muted">Refiná tu búsqueda por zona y comodidades</p>
+              </div>
               <button
                 type="button"
                 onClick={onCloseMobile}
                 aria-label="Cerrar panel de filtros"
-                className="inline-flex min-h-12 min-w-12 cursor-pointer items-center justify-center rounded-md text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+                className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-muted hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            <FiltersFormContent filters={filters} onChange={onChange} onReset={onReset} />
-            <div className="mt-6 pt-3">
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              <FiltersFormContent filters={filters} onChange={onChange} onReset={onReset} />
+            </div>
+            <div className="border-t border-border-default bg-surface-card px-5 py-4">
               <Button
                 type="button"
                 variant="primary"
                 fullWidth
                 onClick={onCloseMobile}
-                className="min-h-12"
+                className="min-h-11"
               >
                 Ver resultados
               </Button>
