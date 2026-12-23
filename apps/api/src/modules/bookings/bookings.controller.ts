@@ -4,6 +4,7 @@ import type {
   CreateBookingHoldInput,
   CreateManualBookingInput,
   ListMyBookingsQuery,
+  UpdateBookingStatusInput,
   VenueAgendaQuery,
   VenueBookingIdParams,
 } from '@canchi/shared';
@@ -25,6 +26,7 @@ export interface BookingsController {
   getVenueAgenda: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   createManualBooking: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   releaseBlock: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  updateBookingStatus: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 function requireUserId(req: Request): string {
@@ -109,6 +111,23 @@ export function createBookingsController(service: BookingsService): BookingsCont
       try {
         const { venueId, bookingId } = getValidatedParams<VenueBookingIdParams>(req);
         const result = await service.releaseBlock(venueId, bookingId);
+        sendData(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    async updateBookingStatus(req, res, next) {
+      try {
+        const staffUserId = requireUserId(req);
+        const { venueId, bookingId } = getValidatedParams<VenueBookingIdParams>(req);
+        const body = getValidatedBody<UpdateBookingStatusInput>(req);
+        const result = await service.updateBookingOperationalStatus(
+          venueId,
+          bookingId,
+          staffUserId,
+          body,
+        );
         sendData(res, result);
       } catch (err) {
         next(err);

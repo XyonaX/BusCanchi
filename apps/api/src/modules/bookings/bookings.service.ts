@@ -15,6 +15,8 @@ import {
   type CreateManualBookingInput,
   type ListMyBookingsQuery,
   type ReleaseBlockResultDto,
+  type UpdateBookingStatusInput,
+  type UpdateBookingStatusResultDto,
   type VenueAgendaDto,
   type VenueAgendaQuery,
 } from '@canchi/shared';
@@ -37,6 +39,15 @@ import type { BookingsRepository, BookingWithContextRecord } from './bookings.re
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
+
+const ALLOWED_OPERATIONAL_TRANSITIONS: Partial<Record<BookingStatus, readonly BookingStatus[]>> = {
+  [BookingStatus.CONFIRMED]: [
+    BookingStatus.CHECKED_IN,
+    BookingStatus.NO_SHOW,
+    BookingStatus.CANCELLED,
+  ],
+  [BookingStatus.PENDING_PAYMENT]: [BookingStatus.CANCELLED],
+};
 
 function generateBookingCode(): string {
   return `CNH-${randomBytes(4).toString('hex').toUpperCase()}`;
@@ -454,6 +465,73 @@ export class BookingsService {
       id: updated.id,
       status: updated.status,
       released: true,
+    };
+  }
+
+  async updateBookingOperationalStatus(
+    venueId: string,
+    bookingId: string,
+    staffUserId: string,
+    input: UpdateBookingStatusInput,
+  ): Promise<UpdateBookingStatusResultDto> {
+    const booking = await this.bookingsRepo.findById(bookingId);
+    if (!booking || booking.venue.id !== venueId) {
+      throw AppError.notFound('Booking not found in this venue', 'booking_not_found');
+    }
+
+    const previousStatus = booking.status;
+    const allowedTargets = ALLOWED_OPERATIONAL_TRANSITIONS[previousStatus] ?? [];
+    if (!allowedTargets.includes(input.status)) {
+      throw AppError.conflict(
+        `Cannot transition booking from ${previousStatus} to ${input.status}`,
+        { previousStatus, requestedStatus: input.status },
+        'invalid_booking_status_transition',
+      );
+    }
+
+    const now = this.nowProvider();
+    const reason = input.reason?.trim() || null;
+    const venue = await this.venuesRepo.findById(venueId);
+    const organizationId = venue?.organizationId ?? venueId;
+
+    const updated = await this.bookingsRepo.updateOperationalStatus({
+      bookingId: booking.id,
+      venueId,
+      organizationId,
+      actorId: staffUserId,
+      previousStatus,
+      nextStatus: input.status,
+      reason,
+      now,
+    });
+
+    if (!updated) {
+      throw AppError.notFound('Booking not found', 'booking_not_found');
+    }
+
+    const refundEligible = input.status === BookingStatus.CANCELLED && updated.paidOnlineCents > 0;
+
+    if (input.status === BookingStatus.CANCELLED) {
+      await this.slotLock.forceRelease(booking.courtId, booking.startsAt);
+      await this.invalidateDatesForRange(venueId, booking.startsAt, booking.endsAt);
+
+      await this.notificationDispatcher.notifyClubBookingCancelled({
+        bookingId: updated.id,
+        bookingCode: updated.code,
+        venueId: updated.venue.id,
+        venueName: updated.venue.name,
+        courtName: updated.court.name,
+        startsAt: updated.startsAt.toISOString(),
+        withinNoticeWindow: false,
+        depositRetained: false,
+        reason,
+      });
+    }
+
+    return {
+      booking: toAgendaBookingDto(updated),
+      previousStatus,
+      refundEligible,
     };
   }
 }

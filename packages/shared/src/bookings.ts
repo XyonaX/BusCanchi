@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isValidIsoCalendarDate, type PublicVenueCourtDto } from './availability';
-import type { BookingSource, BookingStatus, SportType } from './enums';
+import { BookingStatus, type BookingSource, type SportType } from './enums';
 import { paginationQuerySchema } from './pagination';
 
 export const BOOKING_HOLD_TTL_SECONDS = 720; // 12 minutes
@@ -283,4 +283,23 @@ export interface ReleaseBlockResultDto {
   id: string;
   status: BookingStatus;
   released: true;
+}
+
+export const OPERATIONAL_BOOKING_STATUSES = [
+  BookingStatus.CHECKED_IN,
+  BookingStatus.NO_SHOW,
+  BookingStatus.CANCELLED,
+] as const;
+
+export const updateBookingStatusSchema = z.object({
+  status: z.enum(OPERATIONAL_BOOKING_STATUSES),
+  reason: z.string().trim().max(300, 'Reason cannot exceed 300 characters').optional(),
+});
+
+export type UpdateBookingStatusInput = z.output<typeof updateBookingStatusSchema>;
+
+export interface UpdateBookingStatusResultDto {
+  booking: AgendaBookingDto;
+  previousStatus: BookingStatus;
+  refundEligible: boolean;
 }
