@@ -58,6 +58,7 @@ export interface BookingWithContextRecord {
     name: string;
     slug: string;
     address: string;
+    whatsappPhone?: string | null;
     depositPercent: number;
     cancelNoticeHours: number;
     status: VenueStatus;
@@ -160,6 +161,7 @@ const BOOKING_WITH_CONTEXT_SELECT = {
           name: true,
           slug: true,
           address: true,
+          whatsappPhone: true,
           depositPercent: true,
           cancelNoticeHours: true,
           status: true,

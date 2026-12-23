@@ -57,6 +57,8 @@ function toBookingSummaryDto(record: BookingWithContextRecord): BookingSummaryDt
     venueName: record.venue.name,
     venueSlug: record.venue.slug,
     venueAddress: record.venue.address,
+    venueWhatsappPhone: record.venue.whatsappPhone ?? null,
+    cancelNoticeHours: record.venue.cancelNoticeHours,
     startsAt: record.startsAt.toISOString(),
     endsAt: record.endsAt.toISOString(),
     source: record.source,
