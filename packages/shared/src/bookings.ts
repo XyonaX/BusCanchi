@@ -229,6 +229,8 @@ export interface BookingSummaryDto {
   venueName: string;
   venueSlug: string;
   venueAddress: string;
+  venueWhatsappPhone?: string | null;
+  cancelNoticeHours?: number;
   startsAt: string;
   endsAt: string;
   source: BookingSource;
