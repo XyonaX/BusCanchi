@@ -32,6 +32,11 @@ import { PrismaCourtsRepository } from './modules/courts/courts.repository';
 import { createCourtsRouter, createVenueCourtsRouter } from './modules/courts/courts.routes';
 import { CourtsService } from './modules/courts/courts.service';
 import { createHealthRouter, type HealthDependencies } from './modules/health/health.routes';
+import { InMemoryKpisCache, RedisKpisCache, type KpisCache } from './modules/kpis/kpis.cache';
+import { createKpisController } from './modules/kpis/kpis.controller';
+import { PrismaKpisRepository } from './modules/kpis/kpis.repository';
+import { createKpisRouter } from './modules/kpis/kpis.routes';
+import { KpisService } from './modules/kpis/kpis.service';
 import { createMembersController } from './modules/members/members.controller';
 import { PrismaMembersRepository } from './modules/members/members.repository';
 import { createVenueMembersRouter } from './modules/members/members.routes';
@@ -50,6 +55,11 @@ import {
 import { PricingService } from './modules/pricing/pricing.service';
 import { PriceQuoteService } from './modules/pricing/price-quote.service';
 import { PrismaPricingRulesRepository } from './modules/pricing/pricing-rules.repository';
+import { LocalDiskReceiptStorage, type ReceiptStorage } from './modules/receipts/receipt-storage';
+import { createReceiptsController } from './modules/receipts/receipts.controller';
+import { PrismaReceiptsRepository } from './modules/receipts/receipts.repository';
+import { createReceiptsRouter } from './modules/receipts/receipts.routes';
+import { ReceiptsService } from './modules/receipts/receipts.service';
 import { createSearchController } from './modules/search/search.controller';
 import { PrismaSearchRepository } from './modules/search/search.repository';
 import { createSearchRouter } from './modules/search/search.routes';
@@ -96,6 +106,10 @@ export interface CreateAppOptions {
   bookingsService?: BookingsService | false;
   adminService?: AdminService | false;
   membersService?: MembersService | false;
+  kpisService?: KpisService | false;
+  kpisCache?: KpisCache;
+  receiptsService?: ReceiptsService | false;
+  receiptStorage?: ReceiptStorage;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
@@ -171,7 +185,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.availabilityService !== false ||
     options.bookingsService !== false ||
     options.adminService !== false ||
-    options.membersService !== false;
+    options.membersService !== false ||
+    options.kpisService !== false ||
+    options.receiptsService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -250,6 +266,26 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use(
         '/v1/venues',
         createVenueMembersRouter(createMembersController(activeMembersService), requireVenueRole),
+      );
+    }
+
+    if (options.kpisService !== false) {
+      const activeKpisCache =
+        options.kpisCache ??
+        (env.NODE_ENV === 'test' ? new InMemoryKpisCache() : new RedisKpisCache());
+      const activeKpisService =
+        options.kpisService ?? new KpisService(new PrismaKpisRepository(), activeKpisCache);
+      app.use('/v1/kpis', createKpisRouter(createKpisController(activeKpisService)));
+    }
+
+    if (options.receiptsService !== false) {
+      const activeReceiptStorage = options.receiptStorage ?? new LocalDiskReceiptStorage();
+      const activeReceiptsService =
+        options.receiptsService ??
+        new ReceiptsService(new PrismaReceiptsRepository(), activeReceiptStorage, activeRbacRepo);
+      app.use(
+        '/v1/bookings',
+        createReceiptsRouter(createReceiptsController(activeReceiptsService)),
       );
     }
 
