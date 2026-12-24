@@ -9,6 +9,7 @@ import type {
 } from '@canchi/shared';
 import type { Request, RequestHandler } from 'express';
 import { env } from '../../config/env';
+import { AppError } from '../../shared/errors/app-error';
 import { getAuthContext } from '../../shared/middlewares/require-auth';
 import { getValidatedBody } from '../../shared/middlewares/validate';
 import { sendData } from '../../shared/pagination/pagination';
@@ -96,7 +97,11 @@ export function createAuthController(authService: AuthService): AuthController {
           200,
         );
       } catch (err) {
-        clearRefreshTokenCookie(res);
+        // Clear the refresh cookie only on explicit 401 auth rejections so transient
+        // 5xx/network errors never silently log the user out.
+        if (err instanceof AppError && err.statusCode === 401) {
+          clearRefreshTokenCookie(res);
+        }
         throw err;
       }
     },
