@@ -68,15 +68,16 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
 
             <Link
               href="/gestion/onboarding"
+              aria-label="Publicá tu complejo"
               className={cn(
-                'inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-primary sm:px-3.5 sm:text-sm',
+                'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-primary sm:px-3.5 sm:text-sm',
                 'transition-colors duration-150 hover:border-border-strong hover:bg-surface-canvas',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
                 'whitespace-nowrap',
               )}
             >
               <Building2 className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
-              <span>Publicá tu complejo</span>
+              <span className="hidden sm:inline">Publicá tu complejo</span>
             </Link>
 
             {isAuthenticated ? (

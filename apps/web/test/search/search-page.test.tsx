@@ -18,6 +18,10 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => currentSearchParams,
 }));
 
+vi.mock('@/components/search/search-results-map', () => ({
+  SearchResultsMap: () => <div data-testid="mock-search-map" />,
+}));
+
 const SAMPLE_VENUE: SearchVenueCardDto = {
   id: 'v-1',
   slug: 'el-galpon-palermo',

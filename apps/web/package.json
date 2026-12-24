@@ -16,6 +16,8 @@
     "@canchi/shared": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "clsx": "^2.1.1",
+    "framer-motion": "^15.0.3",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.94.0",
     "next": "^16.0.0",
     "postcss": "^8.5.35",
@@ -23,7 +25,8 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.7.3",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@canchi/config": "workspace:*",
@@ -31,6 +34,7 @@
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^22.13.0",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",

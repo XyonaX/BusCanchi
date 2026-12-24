@@ -1,18 +1,30 @@
 'use client';
 
-import type { PaginatedResponse, SearchVenueCardDto, SearchVenuesSort } from '@canchi/shared';
+import {
+  SportType,
+  type PaginatedResponse,
+  type SearchVenueCardDto,
+  type SearchVenuesSort,
+} from '@canchi/shared';
 import {
   ChevronLeft,
   ChevronRight,
   Info,
+  Lightbulb,
+  List,
+  Map as MapIcon,
   MapPin,
   SearchX,
   SlidersHorizontal,
+  Umbrella,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Select, Skeleton } from '@/components/ui';
+import { cn } from '@/lib/cn';
+import { useSearchMapStore } from '@/stores/search-map-store';
 import { filterDemoVenues, SORT_OPTIONS, SPORT_LABELS, SURFACE_LABELS } from './search-demo-data';
 import { SearchFiltersPanel } from './search-filters-panel';
 import {
@@ -23,6 +35,22 @@ import {
   type SearchFilterState,
 } from './search-url-state';
 import { VenueResultCard } from './venue-result-card';
+
+const SearchResultsMap = dynamic(
+  () => import('./search-results-map').then((mod) => mod.SearchResultsMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-label="Cargando mapa"
+        className="flex h-[520px] w-full items-center justify-center rounded-2xl border border-border-default bg-surface-muted lg:sticky lg:top-20 lg:h-[calc(100vh-7rem)]"
+      >
+        <Skeleton className="h-full w-full rounded-2xl" />
+      </div>
+    ),
+  },
+);
 
 interface ActiveChip {
   key: string;
@@ -44,6 +72,20 @@ export function SearchResultsView() {
   const [results, setResults] = useState<PaginatedResponse<SearchVenueCardDto> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(false);
+
+  const viewMode = useSearchMapStore((s) => s.viewMode);
+  const setViewMode = useSearchMapStore((s) => s.setViewMode);
+  const hoveredVenueId = useSearchMapStore((s) => s.hoveredVenueId);
+  const selectedVenueId = useSearchMapStore((s) => s.selectedVenueId);
+  const setHoveredVenueId = useSearchMapStore((s) => s.setHoveredVenueId);
+
+  const isMapViewFromQuery = searchParams.get('vista') === 'mapa';
+
+  useEffect(() => {
+    if (isMapViewFromQuery) {
+      setViewMode('map');
+    }
+  }, [isMapViewFromQuery, setViewMode]);
 
   const updateFilters = useCallback(
     (patch: Partial<SearchFilterState>) => {
@@ -171,60 +213,166 @@ export function SearchResultsView() {
   const nextRadius = filters.radiusKm < 50 ? Math.min(50, filters.radiusKm * 2) : 100;
   const totalCount = results?.meta.total ?? 0;
 
+  const quickSports = [
+    { label: 'Todos', value: undefined },
+    { label: 'Pádel', value: SportType.PADEL },
+    { label: 'Fútbol 5', value: SportType.FUTBOL_5 },
+    { label: 'Fútbol 7', value: SportType.FUTBOL_7 },
+  ] as const;
+
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      {/* Header bar */}
-      <div className="mb-6 flex flex-col gap-4 border-b border-border-default pb-5 md:flex-row md:items-end md:justify-between">
-        <div>
-          <h1 className="font-display text-[28px] font-bold leading-9 tracking-tight text-text-primary lg:text-4xl lg:leading-[44px]">
-            Canchas disponibles
-          </h1>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-text-secondary sm:text-base tabular-nums">
-            <MapPin className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
-            {isLoading ? (
-              <span>Buscando complejos...</span>
-            ) : (
-              <span>
-                {totalCount} {totalCount === 1 ? 'complejo encontrado' : 'complejos encontrados'}
-                {filters.q
-                  ? ` en "${filters.q}"`
-                  : filters.province
-                    ? ` en ${filters.province}`
-                    : ''}
-              </span>
-            )}
-          </p>
+    <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+      {/* Header + Toolbar */}
+      <div className="mb-5 flex flex-col gap-4 border-b border-border-default pb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+              Canchas disponibles
+            </h1>
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-text-secondary tabular-nums">
+              <MapPin className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
+              {isLoading ? (
+                <span>Buscando complejos...</span>
+              ) : (
+                <span>
+                  {totalCount} {totalCount === 1 ? 'complejo encontrado' : 'complejos encontrados'}
+                  {filters.q
+                    ? ` en "${filters.q}"`
+                    : filters.province
+                      ? ` en ${filters.province}`
+                      : ''}
+                </span>
+              )}
+            </p>
+          </div>
+
+          <div className="flex w-full items-center gap-2.5 sm:w-auto sm:flex-wrap">
+            {/* Tablet Lista-Mapa toggle (mobile shows cards only; desktop lg+ shows split-view) */}
+            <div
+              role="group"
+              aria-label="Modo de visualización"
+              className="hidden rounded-xl border border-border-default bg-surface-muted p-1 md:inline-flex lg:hidden"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={cn(
+                  'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
+                  viewMode === 'list'
+                    ? 'bg-surface-card text-brand-primary-text shadow-xs'
+                    : 'text-text-secondary hover:text-text-primary',
+                )}
+              >
+                <List className="h-4 w-4" aria-hidden="true" />
+                <span>Lista</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'map'}
+                onClick={() => setViewMode('map')}
+                className={cn(
+                  'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
+                  viewMode === 'map'
+                    ? 'bg-surface-card text-brand-primary-text shadow-xs'
+                    : 'text-text-secondary hover:text-text-primary',
+                )}
+              >
+                <MapIcon className="h-4 w-4" aria-hidden="true" />
+                <span>Mapa</span>
+              </button>
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              leftIcon={<SlidersHorizontal className="h-4 w-4" />}
+              onClick={() => setMobileFiltersOpen(true)}
+              className="min-h-11 shrink-0 rounded-xl"
+            >
+              Filtros{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
+            </Button>
+
+            <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
+              <Select
+                aria-label="Ordenar resultados"
+                value={filters.sort}
+                onChange={(e) => updateFilters({ sort: e.target.value as SearchVenuesSort })}
+                options={SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                className="min-h-11 rounded-xl"
+              />
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            variant="secondary"
-            leftIcon={<SlidersHorizontal className="h-4 w-4" />}
-            onClick={() => setMobileFiltersOpen(true)}
-            className="min-h-12 lg:hidden"
-          >
-            Filtros{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
-          </Button>
+        {/* Quick filter pills (scrollable on mobile) */}
+        <div
+          className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          aria-label="Filtros rápidos"
+        >
+          {quickSports.map((item) => {
+            const isActive = filters.sport === item.value;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => updateFilters({ sport: item.value })}
+                className={cn(
+                  'inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm font-semibold transition-colors',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                  isActive
+                    ? 'border-brand-primary bg-brand-primary text-text-inverse'
+                    : 'border-border-default bg-surface-card text-text-secondary hover:border-border-strong hover:text-text-primary',
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
 
-          <div className="min-w-48">
-            <Select
-              aria-label="Ordenar resultados"
-              value={filters.sort}
-              onChange={(e) => updateFilters({ sort: e.target.value as SearchVenuesSort })}
-              options={SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
-              className="min-h-12"
-            />
-          </div>
+          <span className="mx-1 h-5 w-px shrink-0 bg-border-default" aria-hidden="true" />
+
+          <button
+            type="button"
+            aria-pressed={filters.isIndoor}
+            onClick={() => updateFilters({ isIndoor: !filters.isIndoor })}
+            className={cn(
+              'inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+              filters.isIndoor
+                ? 'border-brand-primary bg-brand-primary-soft text-brand-primary-text'
+                : 'border-border-default bg-surface-card text-text-secondary hover:border-border-strong hover:text-text-primary',
+            )}
+          >
+            <Umbrella className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Techada</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={filters.hasLighting}
+            onClick={() => updateFilters({ hasLighting: !filters.hasLighting })}
+            className={cn(
+              'inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+              filters.hasLighting
+                ? 'border-brand-primary bg-brand-primary-soft text-brand-primary-text'
+                : 'border-border-default bg-surface-card text-text-secondary hover:border-border-strong hover:text-text-primary',
+            )}
+          >
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>LED</span>
+          </button>
         </div>
       </div>
 
       {isDemoMode && (
         <div
           role="status"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-status-info-border bg-status-info-bg px-4 py-3 text-sm text-status-info-text"
+          className="mb-4 flex items-center gap-2.5 rounded-xl border border-status-info-border bg-status-info-bg px-4 py-2.5 text-sm text-status-info-text"
         >
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             Mostrando complejos de ejemplo porque la API local no está conectada en este momento.
           </span>
@@ -233,51 +381,60 @@ export function SearchResultsView() {
 
       {/* Active filter chips */}
       {activeChips.length > 0 && (
-        <div className="mb-6 flex flex-wrap items-center gap-2" aria-label="Filtros activos">
+        <div className="mb-5 flex flex-wrap items-center gap-2" aria-label="Filtros activos">
           {activeChips.map((chip) => (
             <button
               key={chip.key}
               type="button"
               onClick={chip.onRemove}
-              className="inline-flex min-h-12 cursor-pointer items-center gap-1.5 rounded-full border border-brand-primary-border bg-brand-primary-soft px-3.5 text-sm font-semibold text-brand-primary-text transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-brand-primary-border bg-brand-primary-soft px-3 text-xs font-semibold text-brand-primary-text transition-colors hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
             >
               <span>{chip.label}</span>
-              <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </button>
           ))}
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="cursor-pointer px-2 text-xs font-semibold text-text-muted underline-offset-2 hover:text-text-primary hover:underline"
+          >
+            Limpiar todo
+          </button>
         </div>
       )}
 
-      {/* Main split layout */}
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <SearchFiltersPanel
-          filters={filters}
-          onChange={updateFilters}
-          onReset={resetFilters}
-          mobileOpen={mobileFiltersOpen}
-          onCloseMobile={() => setMobileFiltersOpen(false)}
-        />
+      {/* Slide-over Filters Drawer (all breakpoints) */}
+      <SearchFiltersPanel
+        filters={filters}
+        onChange={updateFilters}
+        onReset={resetFilters}
+        mobileOpen={mobileFiltersOpen}
+        onCloseMobile={() => setMobileFiltersOpen(false)}
+      />
 
-        <div className="min-w-0 flex-1">
+      {/* Spacious split-view: Cards always visible on mobile; Map on tablet toggle & desktop split-view */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(380px,45%)] lg:items-start xl:grid-cols-[minmax(0,1fr)_minmax(440px,46%)]">
+        <div className={cn('min-w-0', viewMode === 'map' && 'md:hidden lg:block')}>
           {isLoading ? (
             <div
               role="status"
               aria-busy="true"
               aria-label="Cargando resultados"
-              className="grid grid-cols-1 gap-5 md:grid-cols-2"
+              className="flex flex-col gap-4"
             >
               {[1, 2, 3, 4].map((idx) => (
                 <div
                   key={idx}
-                  className="overflow-hidden rounded-xl border border-border-default bg-surface-card"
+                  className="flex flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-card sm:flex-row"
                 >
-                  <Skeleton className="aspect-video w-full rounded-none" />
-                  <div className="flex flex-col gap-3 p-4">
+                  <Skeleton className="aspect-video w-full rounded-none sm:h-48 sm:w-56 sm:shrink-0 sm:aspect-auto" />
+                  <div className="flex flex-1 flex-col gap-3 p-5">
                     <Skeleton className="h-6 w-2/3" />
                     <Skeleton className="h-4 w-1/2" />
-                    <div className="flex gap-2">
-                      <Skeleton className="h-12 w-16" />
-                      <Skeleton className="h-12 w-16" />
+                    <div className="flex gap-2 pt-2">
+                      <Skeleton className="h-10 w-16 rounded-lg" />
+                      <Skeleton className="h-10 w-16 rounded-lg" />
+                      <Skeleton className="h-10 w-16 rounded-lg" />
                     </div>
                   </div>
                 </div>
@@ -285,9 +442,16 @@ export function SearchResultsView() {
             </div>
           ) : results && results.data.length > 0 ? (
             <>
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <div className="flex flex-col gap-4">
                 {results.data.map((venue) => (
-                  <VenueResultCard key={venue.id} venue={venue} />
+                  <VenueResultCard
+                    key={venue.id}
+                    venue={venue}
+                    layout="horizontal"
+                    isHighlighted={venue.id === hoveredVenueId || venue.id === selectedVenueId}
+                    onMouseEnter={() => setHoveredVenueId(venue.id)}
+                    onMouseLeave={() => setHoveredVenueId(null)}
+                  />
                 ))}
               </div>
 
@@ -302,7 +466,7 @@ export function SearchResultsView() {
                     disabled={!results.meta.hasPrevPage}
                     leftIcon={<ChevronLeft className="h-4 w-4" />}
                     onClick={() => updateFilters({ page: filters.page - 1 })}
-                    className="min-h-12"
+                    className="min-h-11 rounded-xl"
                   >
                     Anterior
                   </Button>
@@ -315,7 +479,7 @@ export function SearchResultsView() {
                     disabled={!results.meta.hasNextPage}
                     rightIcon={<ChevronRight className="h-4 w-4" />}
                     onClick={() => updateFilters({ page: filters.page + 1 })}
-                    className="min-h-12"
+                    className="min-h-11 rounded-xl"
                   >
                     Siguiente
                   </Button>
@@ -323,7 +487,7 @@ export function SearchResultsView() {
               )}
             </>
           ) : (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-border-default bg-surface-card px-6 py-14 text-center">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-border-default bg-surface-card px-6 py-16 text-center">
               <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-border-default bg-surface-canvas text-text-secondary">
                 <SearchX className="h-7 w-7" aria-hidden="true" />
               </div>
@@ -340,7 +504,7 @@ export function SearchResultsView() {
                     type="button"
                     variant="primary"
                     onClick={() => updateFilters({ radiusKm: nextRadius })}
-                    className="min-h-12 tabular-nums"
+                    className="min-h-11 rounded-xl tabular-nums"
                   >
                     Ampliar radio a {nextRadius} km
                   </Button>
@@ -349,13 +513,23 @@ export function SearchResultsView() {
                   type="button"
                   variant="secondary"
                   onClick={resetFilters}
-                  className="min-h-12"
+                  className="min-h-11 rounded-xl"
                 >
                   Limpiar filtros
                 </Button>
               </div>
             </div>
           )}
+        </div>
+
+        {/* Interactive Leaflet map (hidden on mobile; toggled on tablet; split-view on desktop lg+) */}
+        <div className={cn('min-w-0', viewMode === 'list' ? 'hidden lg:block' : 'hidden md:block')}>
+          <SearchResultsMap
+            venues={results?.data ?? []}
+            centerLat={filters.lat}
+            centerLng={filters.lng}
+            onSearchThisArea={(lat, lng, radiusKm) => updateFilters({ lat, lng, radiusKm })}
+          />
         </div>
       </div>
     </div>
