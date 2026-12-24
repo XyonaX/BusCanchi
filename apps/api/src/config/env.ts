@@ -23,6 +23,9 @@ const envSchema = z
     JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
+    GOOGLE_CALLBACK_URL: z.string().url().optional(),
     SMTP_HOST: z.string().min(1).default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     SMTP_SECURE: z
@@ -96,6 +99,10 @@ const envSchema = z
         val.COOKIE_SECURE !== undefined
           ? val.COOKIE_SECURE === 'true'
           : val.NODE_ENV === 'production',
+      GOOGLE_CLIENT_ID: val.GOOGLE_CLIENT_ID || undefined,
+      GOOGLE_CLIENT_SECRET: val.GOOGLE_CLIENT_SECRET || undefined,
+      GOOGLE_CALLBACK_URL:
+        val.GOOGLE_CALLBACK_URL || `${val.WEB_URL.replace(/\/$/, '')}/api/v1/auth/google/callback`,
       SMTP_HOST: val.SMTP_HOST,
       SMTP_PORT: val.SMTP_PORT,
       SMTP_SECURE: val.SMTP_SECURE,
