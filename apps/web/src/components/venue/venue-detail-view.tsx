@@ -1,11 +1,25 @@
 'use client';
 
 import { formatArsFromCents, type PublicVenueDetailDto } from '@canchi/shared';
-import { ArrowLeft, Check, Clock, Lightbulb, MapPin, ShieldCheck, Umbrella } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Clock,
+  Lightbulb,
+  MapPin,
+  ShieldCheck,
+  Umbrella,
+} from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { SPORT_LABELS, SURFACE_LABELS } from '@/components/search/search-demo-data';
 import { Badge, Button } from '@/components/ui';
+import { ApiError, bookingsApi } from '@/lib/api-client';
+import { useOptionalAuth } from '@/lib/auth-context';
+import { buildLoginReturnUrl } from '@/lib/checkout';
+import { cn } from '@/lib/cn';
 import { DAY_OF_WEEK_NAMES } from '@/lib/venue-detail';
 import { VenueAvailabilityGrid, type SelectedSlotSummary } from './venue-availability-grid';
 import { VenueLocationMap } from './venue-location-map';
@@ -20,7 +34,13 @@ export interface VenueDetailViewProps {
 const ORDERED_DAYS = [1, 2, 3, 4, 5, 6, 0] as const;
 
 export function VenueDetailView({ venue, isDemoFallback = false }: VenueDetailViewProps) {
+  const router = useRouter();
+  const auth = useOptionalAuth();
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlotSummary | null>(null);
+  const [payFull, setPayFull] = useState(false);
+  const [isHolding, setIsHolding] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
+  const [gridRefreshNonce, setGridRefreshNonce] = useState(0);
 
   const locationSummary = [venue.neighborhood, venue.city, venue.province]
     .filter(Boolean)
@@ -28,7 +48,51 @@ export function VenueDetailView({ venue, isDemoFallback = false }: VenueDetailVi
 
   const hoursByDay = new Map(venue.operatingHours.map((h) => [h.dayOfWeek, h]));
 
-  const checkoutHref = selectedSlot ? `/buscar?q=${encodeURIComponent(venue.slug)}` : null;
+  async function handleStartCheckout() {
+    if (!selectedSlot) return;
+    setHoldError(null);
+
+    if (isDemoFallback) {
+      setHoldError(
+        'La reserva online requiere la API conectada. Esta sede se está mostrando con datos de ejemplo.',
+      );
+      return;
+    }
+
+    if (!auth?.isAuthenticated) {
+      router.push(buildLoginReturnUrl(`/canchas/${venue.slug}`));
+      return;
+    }
+
+    setIsHolding(true);
+    try {
+      const booking = await bookingsApi.createHold({
+        courtId: selectedSlot.court.id,
+        startsAt: selectedSlot.slot.startsAt,
+        endsAt: selectedSlot.slot.endsAt,
+        payFull,
+      });
+      router.push(`/checkout/${booking.id}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setSelectedSlot(null);
+        setGridRefreshNonce((n) => n + 1);
+        setHoldError(
+          'Ese turno acaba de ser reservado por otra persona. Actualizamos la grilla para que elijas otro horario.',
+        );
+      } else if (err instanceof ApiError && err.status === 401) {
+        router.push(buildLoginReturnUrl(`/canchas/${venue.slug}`));
+      } else {
+        setHoldError(
+          err instanceof Error
+            ? err.message
+            : 'No pudimos reservar temporalmente ese turno. Intentá de nuevo.',
+        );
+      }
+    } finally {
+      setIsHolding(false);
+    }
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
@@ -90,7 +154,11 @@ export function VenueDetailView({ venue, isDemoFallback = false }: VenueDetailVi
             venue={venue}
             isDemoFallback={isDemoFallback}
             selectedSlot={selectedSlot}
-            onSelectSlot={setSelectedSlot}
+            onSelectSlot={(selection) => {
+              setSelectedSlot(selection);
+              setHoldError(null);
+            }}
+            refreshNonce={gridRefreshNonce}
           />
 
           {/* Courts list */}
@@ -232,20 +300,78 @@ export function VenueDetailView({ venue, isDemoFallback = false }: VenueDetailVi
               </p>
             )}
 
+            {selectedSlot && (
+              <fieldset className="mt-4">
+                <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                  ¿Cuánto querés abonar online?
+                </legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={!payFull}
+                    onClick={() => setPayFull(false)}
+                    className={cn(
+                      'min-h-12 cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors',
+                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                      !payFull
+                        ? 'border-brand-primary bg-brand-primary-soft text-brand-primary-text'
+                        : 'border-border-default bg-surface-canvas text-text-primary hover:border-border-strong',
+                    )}
+                  >
+                    <span className="block text-xs font-bold">Seña ({venue.depositPercent}%)</span>
+                    <span className="block text-sm font-bold tabular-nums">
+                      {formatArsFromCents(selectedSlot.slot.depositCents)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={payFull}
+                    onClick={() => setPayFull(true)}
+                    className={cn(
+                      'min-h-12 cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors',
+                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                      payFull
+                        ? 'border-brand-primary bg-brand-primary-soft text-brand-primary-text'
+                        : 'border-border-default bg-surface-canvas text-text-primary hover:border-border-strong',
+                    )}
+                  >
+                    <span className="block text-xs font-bold">Total (100%)</span>
+                    <span className="block text-sm font-bold tabular-nums">
+                      {formatArsFromCents(selectedSlot.slot.priceCents)}
+                    </span>
+                  </button>
+                </div>
+              </fieldset>
+            )}
+
+            {holdError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-status-danger-border bg-status-danger-bg px-3.5 py-2.5 text-xs text-status-danger-text"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{holdError}</span>
+              </div>
+            )}
+
             <div className="mt-4">
-              {selectedSlot && checkoutHref ? (
-                <a href="#availability-heading" className="block">
-                  <Button type="button" fullWidth className="min-h-12">
-                    Continuar a reserva
-                  </Button>
-                </a>
+              {selectedSlot ? (
+                <Button
+                  type="button"
+                  fullWidth
+                  isLoading={isHolding}
+                  onClick={handleStartCheckout}
+                  className="min-h-12"
+                >
+                  Reservar turno
+                </Button>
               ) : (
                 <Button type="button" fullWidth disabled className="min-h-12">
                   Seleccioná un turno
                 </Button>
               )}
               <p className="mt-2 text-center text-xs text-text-secondary">
-                El pago online con Mercado Pago se habilita en la etapa de checkout.
+                Al reservar, te guardamos el turno por 12 minutos para pagar con Mercado Pago.
               </p>
             </div>
 

@@ -34,6 +34,7 @@ export interface VenueAvailabilityGridProps {
   isDemoFallback?: boolean;
   selectedSlot: SelectedSlotSummary | null;
   onSelectSlot: (selection: SelectedSlotSummary | null) => void;
+  refreshNonce?: number;
 }
 
 export function VenueAvailabilityGrid({
@@ -41,6 +42,7 @@ export function VenueAvailabilityGrid({
   isDemoFallback = false,
   selectedSlot,
   onSelectSlot,
+  refreshNonce = 0,
 }: VenueAvailabilityGridProps) {
   const dateOptions = useMemo(() => getArgentinaDateList(15), []);
   const [selectedDate, setSelectedDate] = useState<string>(dateOptions[0]?.isoDate ?? '');
@@ -97,7 +99,7 @@ export function VenueAvailabilityGrid({
     const controller = new AbortController();
     void loadAvailability(controller.signal);
     return () => controller.abort();
-  }, [loadAvailability, reloadNonce]);
+  }, [loadAvailability, reloadNonce, refreshNonce]);
 
   const slotsByCourt = useMemo(() => {
     const map = new Map<string, AvailabilitySlotDto[]>();

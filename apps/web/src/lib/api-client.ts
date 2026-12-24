@@ -1,5 +1,9 @@
 import type {
   AuthSessionDto,
+  BookingSummaryDto,
+  CancelBookingResultDto,
+  CheckoutPreferenceDto,
+  CreateBookingHoldInput,
   ForgotPasswordInput,
   LoginInput,
   PublicUserDto,
@@ -318,5 +322,30 @@ export const authApi = {
     return apiClient.post<{ reset: true; message: string }>('/auth/reset-password', input, {
       skipAuthRefresh: true,
     });
+  },
+};
+
+export const bookingsApi = {
+  createHold(input: CreateBookingHoldInput): Promise<BookingSummaryDto> {
+    return apiClient.post<BookingSummaryDto>('/bookings/hold', input);
+  },
+
+  getById(bookingId: string, signal?: AbortSignal): Promise<BookingSummaryDto> {
+    return apiClient.get<BookingSummaryDto>(`/bookings/${encodeURIComponent(bookingId)}`, {
+      signal,
+    });
+  },
+
+  cancel(bookingId: string, reason?: string): Promise<CancelBookingResultDto> {
+    return apiClient.post<CancelBookingResultDto>(
+      `/bookings/${encodeURIComponent(bookingId)}/cancel`,
+      reason ? { reason } : {},
+    );
+  },
+};
+
+export const paymentsApi = {
+  createCheckoutPreference(bookingId: string): Promise<CheckoutPreferenceDto> {
+    return apiClient.post<CheckoutPreferenceDto>('/payments/checkout-preference', { bookingId });
   },
 };
