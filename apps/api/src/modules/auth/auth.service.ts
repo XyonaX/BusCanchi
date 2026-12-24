@@ -21,6 +21,7 @@ import {
 } from './cookies';
 import type { AuthEmailDispatcher } from './email.dispatcher';
 import {
+  isAuthoritativeGoogleEmail,
   UnconfiguredGoogleOAuthProvider,
   type GoogleOAuthProvider,
   type GoogleUserProfile,
@@ -287,6 +288,13 @@ export class AuthService {
             'This email is already linked to a different Google account',
             undefined,
             'google_account_mismatch',
+          );
+        }
+        if (!isAuthoritativeGoogleEmail(profile)) {
+          throw AppError.conflict(
+            'Automatic linking is only allowed for authoritative Google emails. Sign in with your email and password instead.',
+            undefined,
+            'google_account_link_requires_verification',
           );
         }
         user = await this.repo.linkGoogleAccount(existingByEmail.id, profile.googleId);

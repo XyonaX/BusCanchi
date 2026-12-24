@@ -7,6 +7,7 @@ import { AuthService } from '../../src/modules/auth/auth.service';
 import {
   decodeSignedOAuthState,
   encodeSignedOAuthState,
+  MAX_OAUTH_RETURN_URL_LENGTH,
   OAUTH_STATE_COOKIE_NAME,
   REFRESH_TOKEN_COOKIE_NAME,
   sanitizeOAuthReturnUrl,
@@ -14,6 +15,7 @@ import {
 import { NoopAuthEmailDispatcher } from '../../src/modules/auth/email.dispatcher';
 import {
   HttpGoogleOAuthProvider,
+  isAuthoritativeGoogleEmail,
   UnconfiguredGoogleOAuthProvider,
   type GoogleOAuthProvider,
   type GoogleUserProfile,
@@ -75,12 +77,41 @@ function buildTestApp(googleProvider: GoogleOAuthProvider) {
 }
 
 describe('Google OAuth helpers & HttpGoogleOAuthProvider (BE-009)', () => {
-  it('sanitizes returnUrl against open redirects', () => {
+  it('sanitizes returnUrl against open redirects and oversized cookies', () => {
     expect(sanitizeOAuthReturnUrl('/canchas/el-galpon')).toBe('/canchas/el-galpon');
     expect(sanitizeOAuthReturnUrl('//evil.com/steal')).toBe('/');
     expect(sanitizeOAuthReturnUrl('https://evil.com')).toBe('/');
     expect(sanitizeOAuthReturnUrl('/\\evil.com')).toBe('/');
+    expect(sanitizeOAuthReturnUrl(`/${'a'.repeat(MAX_OAUTH_RETURN_URL_LENGTH)}`)).toBe('/');
     expect(sanitizeOAuthReturnUrl(undefined)).toBe('/');
+  });
+
+  it('distinguishes authoritative Google emails (gmail.com or matching hd claim)', () => {
+    expect(
+      isAuthoritativeGoogleEmail({
+        googleId: '1',
+        email: 'user@gmail.com',
+        emailVerified: true,
+        fullName: 'User',
+      }),
+    ).toBe(true);
+    expect(
+      isAuthoritativeGoogleEmail({
+        googleId: '2',
+        email: 'staff@club.com.ar',
+        emailVerified: true,
+        hostedDomain: 'club.com.ar',
+        fullName: 'Staff',
+      }),
+    ).toBe(true);
+    expect(
+      isAuthoritativeGoogleEmail({
+        googleId: '3',
+        email: 'user@custom-domain.com',
+        emailVerified: true,
+        fullName: 'External',
+      }),
+    ).toBe(false);
   });
 
   it('signs, verifies, and rejects tampered OAuth state cookies', () => {
@@ -141,6 +172,7 @@ describe('Google OAuth helpers & HttpGoogleOAuthProvider (BE-009)', () => {
       googleId: 'g-999',
       email: 'ana@example.com',
       emailVerified: true,
+      hostedDomain: undefined,
       fullName: 'Ana Pérez',
     });
 
@@ -192,18 +224,18 @@ describe('Google OAuth endpoints (BE-009)', () => {
     expect(persisted?.passwordHash).toBeNull();
   });
 
-  it('POST /v1/auth/google links an existing account by email and rejects mismatched googleId', async () => {
+  it('POST /v1/auth/google links an unverified account while clearing its unverified password and rejects mismatch', async () => {
     const { app, repo } = buildTestApp(
       createFakeGoogleProvider({
         googleId: 'google-sub-link-1',
-        email: 'club@example.com',
+        email: 'club@gmail.com',
         emailVerified: true,
         fullName: 'Club Owner',
       }),
     );
 
     const existing = await repo.createUser({
-      email: 'club@example.com',
+      email: 'club@gmail.com',
       passwordHash: await hashPassword('Password123'),
       fullName: 'Club Owner',
       emailVerifyTokenHash: 'hash-1',
@@ -220,11 +252,19 @@ describe('Google OAuth endpoints (BE-009)', () => {
 
     const linked = await repo.findById(existing.id);
     expect(linked?.googleId).toBe('google-sub-link-1');
+    // Unverified pre-registration password must be cleared when Google verifies the email
+    expect(linked?.passwordHash).toBeNull();
+
+    // Atomic repository check rejects mismatched googleId directly
+    await expect(repo.linkGoogleAccount(existing.id, 'google-sub-other')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'google_account_mismatch',
+    });
 
     // Different googleId for the same email must be rejected with 409 Conflict
     const conflictProvider = createFakeGoogleProvider({
       googleId: 'google-sub-other',
-      email: 'club@example.com',
+      email: 'club@gmail.com',
       emailVerified: true,
       fullName: 'Attacker',
     });
@@ -240,6 +280,75 @@ describe('Google OAuth endpoints (BE-009)', () => {
       statusCode: 409,
       code: 'google_account_mismatch',
     });
+  });
+
+  it('preserves passwordHash for already-verified accounts and blocks auto-link for non-authoritative emails', async () => {
+    const repo = new InMemoryAuthRepository();
+    const verifiedHash = await hashPassword('StrongPass123');
+
+    const verifiedUser = await repo.createUser({
+      email: 'verified@example.com',
+      passwordHash: verifiedHash,
+      fullName: 'Verified Owner',
+      emailVerifyTokenHash: 'hash-v',
+      emailVerifyExpiresAt: new Date(Date.now() + 60_000),
+    });
+    await repo.markEmailVerified(verifiedUser.id);
+
+    // Non-authoritative external email without `hd` cannot auto-link
+    const nonAuthService = new AuthService(
+      repo,
+      new NoopAuthEmailDispatcher(),
+      () => new Date(),
+      createFakeGoogleProvider({
+        googleId: 'google-ext-1',
+        email: 'verified@example.com',
+        emailVerified: true,
+        fullName: 'External Claim',
+      }),
+    );
+    await expect(
+      nonAuthService.authenticateWithGoogleIdToken('ext-token-placeholder-123456'),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'google_account_link_requires_verification',
+    });
+
+    // Authoritative Workspace (`hd` matching domain) links AND preserves passwordHash
+    const authService = new AuthService(
+      repo,
+      new NoopAuthEmailDispatcher(),
+      () => new Date(),
+      createFakeGoogleProvider({
+        googleId: 'google-ws-1',
+        email: 'verified@example.com',
+        emailVerified: true,
+        hostedDomain: 'example.com',
+        fullName: 'Verified Owner',
+      }),
+    );
+    await authService.authenticateWithGoogleIdToken('ws-token-placeholder-123456');
+    const afterLink = await repo.findById(verifiedUser.id);
+    expect(afterLink?.googleId).toBe('google-ws-1');
+    expect(afterLink?.passwordHash).toBe(verifiedHash);
+  });
+
+  it('POST /v1/auth/google blocks form-encoded CSRF and disallowed Origin headers', async () => {
+    const { app } = buildTestApp(createFakeGoogleProvider());
+
+    const formRes = await request(app)
+      .post('/v1/auth/google')
+      .type('form')
+      .send({ idToken: 'valid-google-id-token-placeholder-123456' });
+    expect(formRes.status).toBe(400);
+    expect(formRes.body.error.code).toBe('unsupported_media_type');
+
+    const originRes = await request(app)
+      .post('/v1/auth/google')
+      .set('Origin', 'https://attacker.example.com')
+      .send({ idToken: 'valid-google-id-token-placeholder-123456' });
+    expect(originRes.status).toBe(403);
+    expect(originRes.body.error.code).toBe('invalid_origin');
   });
 
   it('rejects unverified Google email with 403', async () => {

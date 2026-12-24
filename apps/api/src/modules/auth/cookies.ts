@@ -7,6 +7,7 @@ export const REFRESH_TOKEN_COOKIE_PATH = '/api/v1/auth';
 export const OAUTH_STATE_COOKIE_NAME = 'google_oauth_state';
 export const OAUTH_STATE_COOKIE_PATH = '/api/v1/auth/google';
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+export const MAX_OAUTH_RETURN_URL_LENGTH = 512;
 
 export interface OAuthStateCookieData {
   state: string;
@@ -55,7 +56,12 @@ export function readRefreshTokenCookie(req: Request): string | undefined {
 export function sanitizeOAuthReturnUrl(raw: unknown, fallback = '/'): string {
   if (typeof raw !== 'string') return fallback;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    trimmed.length > MAX_OAUTH_RETURN_URL_LENGTH
+  ) {
     return fallback;
   }
   return trimmed;

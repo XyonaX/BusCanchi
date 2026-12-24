@@ -195,14 +195,50 @@ export class PrismaAuthRepository implements AuthRepository {
   }
 
   async linkGoogleAccount(userId: string, googleId: string): Promise<AuthUserRecord> {
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        googleId,
-        emailVerified: true,
-        emailVerifyTokenHash: null,
-        emailVerifyExpiresAt: null,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      // Unverified local accounts must drop any unverified passwordHash/reset tokens so
+      // an attacker's pre-registration password can never be activated by Google verification.
+      const unverifiedUpdated = await tx.user.updateMany({
+        where: {
+          id: userId,
+          emailVerified: false,
+          OR: [{ googleId: null }, { googleId }],
+        },
+        data: {
+          googleId,
+          passwordHash: null,
+          emailVerified: true,
+          emailVerifyTokenHash: null,
+          emailVerifyExpiresAt: null,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        },
+      });
+
+      if (unverifiedUpdated.count === 0) {
+        const verifiedUpdated = await tx.user.updateMany({
+          where: {
+            id: userId,
+            emailVerified: true,
+            OR: [{ googleId: null }, { googleId }],
+          },
+          data: {
+            googleId,
+            emailVerifyTokenHash: null,
+            emailVerifyExpiresAt: null,
+          },
+        });
+
+        if (verifiedUpdated.count === 0) {
+          throw AppError.conflict(
+            'This email is already linked to a different Google account',
+            undefined,
+            'google_account_mismatch',
+          );
+        }
+      }
+
+      return tx.user.findUniqueOrThrow({ where: { id: userId } });
     });
   }
 
@@ -457,9 +493,19 @@ export class InMemoryAuthRepository implements AuthRepository {
     if (!user) {
       throw AppError.notFound('User not found');
     }
+    if (user.googleId !== null && user.googleId !== googleId) {
+      throw AppError.conflict(
+        'This email is already linked to a different Google account',
+        undefined,
+        'google_account_mismatch',
+      );
+    }
     const updated: AuthUserRecord = {
       ...user,
       googleId,
+      passwordHash: user.emailVerified ? user.passwordHash : null,
+      passwordResetTokenHash: user.emailVerified ? user.passwordResetTokenHash : null,
+      passwordResetExpiresAt: user.emailVerified ? user.passwordResetExpiresAt : null,
       emailVerified: true,
       emailVerifyTokenHash: null,
       emailVerifyExpiresAt: null,

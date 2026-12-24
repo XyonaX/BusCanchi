@@ -9,7 +9,21 @@ export interface GoogleUserProfile {
   googleId: string;
   email: string;
   emailVerified: boolean;
+  hostedDomain?: string;
   fullName: string;
+}
+
+/**
+ * Returns true only when Google is authoritative for the email address
+ * (`@gmail.com` / `@googlemail.com`, or Google Workspace `hd` matching the domain).
+ */
+export function isAuthoritativeGoogleEmail(profile: GoogleUserProfile): boolean {
+  const emailDomain = profile.email.trim().toLowerCase().split('@')[1];
+  if (!emailDomain) return false;
+  if (emailDomain === 'gmail.com' || emailDomain === 'googlemail.com') {
+    return true;
+  }
+  return Boolean(profile.hostedDomain && profile.hostedDomain.trim().toLowerCase() === emailDomain);
 }
 
 export interface GoogleOAuthProvider {
@@ -34,6 +48,7 @@ interface GoogleTokenInfoResponse {
   iss?: string;
   email?: string;
   email_verified?: string | boolean;
+  hd?: string;
   name?: string;
   exp?: string;
 }
@@ -82,6 +97,10 @@ function parseTokenInfo(
     googleId: payload.sub,
     email: normalizedEmail,
     emailVerified,
+    hostedDomain:
+      typeof payload.hd === 'string' && payload.hd.trim().length > 0
+        ? payload.hd.trim().toLowerCase()
+        : undefined,
     fullName: fullName.slice(0, 120),
   };
 }
