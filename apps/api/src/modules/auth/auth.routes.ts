@@ -1,5 +1,6 @@
 import {
   forgotPasswordSchema,
+  googleAuthBodySchema,
   loginSchema,
   registerSchema,
   resendVerificationSchema,
@@ -26,6 +27,9 @@ export function createAuthRouter(controller: AuthController): Router {
   router.post('/logout', controller.logout);
   router.post('/forgot-password', validateBody(forgotPasswordSchema), controller.forgotPassword);
   router.post('/reset-password', validateBody(resetPasswordSchema), controller.resetPassword);
+  router.get('/google', controller.googleStart);
+  router.get('/google/callback', controller.googleCallback);
+  router.post('/google', validateBody(googleAuthBodySchema), controller.googleIdTokenLogin);
   router.get('/me', requireAuth, controller.me);
 
   return router;

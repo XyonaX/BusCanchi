@@ -73,6 +73,16 @@ export const resetPasswordSchema = z.object({
 
 export type ResetPasswordInput = z.output<typeof resetPasswordSchema>;
 
+export const googleAuthBodySchema = z.object({
+  idToken: z
+    .string()
+    .trim()
+    .min(20, 'Invalid Google ID token')
+    .max(4096, 'Invalid Google ID token'),
+});
+
+export type GoogleAuthBodyInput = z.output<typeof googleAuthBodySchema>;
+
 export interface PublicUserDto {
   id: string;
   email: string;

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type {
   AuthSessionDto,
   ForgotPasswordInput,
@@ -12,7 +12,19 @@ import type {
 import { env } from '../../config/env';
 import { AppError } from '../../shared/errors/app-error';
 import type { AuthRepository, AuthUserRecord } from './auth.repository';
+import {
+  decodeSignedOAuthState,
+  encodeSignedOAuthState,
+  generatePkcePair,
+  OAUTH_STATE_TTL_MS,
+  sanitizeOAuthReturnUrl,
+} from './cookies';
 import type { AuthEmailDispatcher } from './email.dispatcher';
+import {
+  UnconfiguredGoogleOAuthProvider,
+  type GoogleOAuthProvider,
+  type GoogleUserProfile,
+} from './google-oauth.provider';
 import { signAccessToken } from './jwt';
 import {
   generateVerificationToken,
@@ -68,15 +80,54 @@ export class AuthService {
   private readonly repo: AuthRepository;
   private readonly mailer: AuthEmailDispatcher;
   private readonly nowFn: () => Date;
+  private readonly googleProvider: GoogleOAuthProvider;
 
   constructor(
     repo: AuthRepository,
     mailer: AuthEmailDispatcher,
     nowFn: () => Date = () => new Date(),
+    googleProvider: GoogleOAuthProvider = new UnconfiguredGoogleOAuthProvider(),
   ) {
     this.repo = repo;
     this.mailer = mailer;
     this.nowFn = nowFn;
+    this.googleProvider = googleProvider;
+  }
+
+  private async issueSessionForUser(
+    user: AuthUserRecord,
+    meta: SessionClientMetadata = {},
+  ): Promise<LoginServiceResult> {
+    const now = this.nowFn();
+    const refreshMaxAgeMs = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
+    const { rawToken, tokenHash } = generateVerificationToken();
+
+    await this.repo.createRefreshToken({
+      id: randomUUID(),
+      userId: user.id,
+      tokenHash,
+      familyId: randomUUID(),
+      userAgent: meta.userAgent,
+      ipAddress: meta.ipAddress,
+      expiresAt: new Date(now.getTime() + refreshMaxAgeMs),
+    });
+
+    const { token: accessToken, expiresIn } = signAccessToken(
+      {
+        sub: user.id,
+        email: user.email,
+        role: user.platformRole,
+      },
+      { now },
+    );
+
+    return {
+      accessToken,
+      expiresIn,
+      user: toPublicUserDto(user),
+      refreshToken: rawToken,
+      refreshMaxAgeMs,
+    };
   }
 
   async register(
@@ -207,35 +258,114 @@ export class AuthService {
       );
     }
 
-    const now = this.nowFn();
-    const refreshMaxAgeMs = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
-    const { rawToken, tokenHash } = generateVerificationToken();
+    return this.issueSessionForUser(user, meta);
+  }
 
-    await this.repo.createRefreshToken({
-      id: randomUUID(),
-      userId: user.id,
-      tokenHash,
-      familyId: randomUUID(),
-      userAgent: meta.userAgent,
-      ipAddress: meta.ipAddress,
-      expiresAt: new Date(now.getTime() + refreshMaxAgeMs),
+  isGoogleOAuthConfigured(): boolean {
+    return this.googleProvider.isConfigured();
+  }
+
+  async loginWithGoogleProfile(
+    profile: GoogleUserProfile,
+    meta: SessionClientMetadata = {},
+  ): Promise<LoginServiceResult> {
+    if (!profile.emailVerified) {
+      throw AppError.forbidden(
+        'Google account email must be verified to sign in',
+        'google_email_not_verified',
+      );
+    }
+
+    const normalizedEmail = profile.email.trim().toLowerCase();
+    let user = await this.repo.findByGoogleId(profile.googleId);
+
+    if (!user) {
+      const existingByEmail = await this.repo.findByEmail(normalizedEmail);
+      if (existingByEmail) {
+        if (existingByEmail.googleId && existingByEmail.googleId !== profile.googleId) {
+          throw AppError.conflict(
+            'This email is already linked to a different Google account',
+            undefined,
+            'google_account_mismatch',
+          );
+        }
+        user = await this.repo.linkGoogleAccount(existingByEmail.id, profile.googleId);
+      } else {
+        user = await this.repo.createGoogleUser({
+          email: normalizedEmail,
+          googleId: profile.googleId,
+          fullName: profile.fullName.trim() || normalizedEmail.split('@')[0] || 'Jugador Canchi',
+        });
+      }
+    }
+
+    return this.issueSessionForUser(user, meta);
+  }
+
+  async authenticateWithGoogleIdToken(
+    idToken: string,
+    meta: SessionClientMetadata = {},
+  ): Promise<LoginServiceResult> {
+    const profile = await this.googleProvider.verifyIdToken(idToken);
+    return this.loginWithGoogleProfile(profile, meta);
+  }
+
+  startGoogleOAuth(returnUrl?: unknown): {
+    redirectUrl: string;
+    stateCookieValue: string;
+  } {
+    const state = randomBytes(24).toString('base64url');
+    const { codeVerifier, codeChallenge } = generatePkcePair();
+    const safeReturnUrl = sanitizeOAuthReturnUrl(returnUrl, '/');
+    const expiresAtMs = this.nowFn().getTime() + OAUTH_STATE_TTL_MS;
+
+    const redirectUrl = this.googleProvider.buildAuthorizationUrl({
+      state,
+      codeChallenge,
     });
 
-    const { token: accessToken, expiresIn } = signAccessToken(
-      {
-        sub: user.id,
-        email: user.email,
-        role: user.platformRole,
-      },
-      { now },
-    );
+    const stateCookieValue = encodeSignedOAuthState({
+      state,
+      codeVerifier,
+      returnUrl: safeReturnUrl,
+      expiresAtMs,
+    });
 
+    return { redirectUrl, stateCookieValue };
+  }
+
+  async handleGoogleOAuthCallback(
+    params: {
+      code?: unknown;
+      state?: unknown;
+      cookieValue?: string;
+    },
+    meta: SessionClientMetadata = {},
+  ): Promise<{ session: LoginServiceResult; returnUrl: string }> {
+    const stored = decodeSignedOAuthState(params.cookieValue, this.nowFn().getTime());
+    if (!stored) {
+      throw AppError.unauthorized('Invalid or expired OAuth state cookie', 'invalid_oauth_state');
+    }
+
+    if (typeof params.state !== 'string' || typeof params.code !== 'string' || !params.code) {
+      throw AppError.unauthorized('Missing OAuth callback parameters', 'invalid_oauth_callback');
+    }
+
+    const receivedBuf = Buffer.from(params.state, 'utf8');
+    const expectedBuf = Buffer.from(stored.state, 'utf8');
+    if (receivedBuf.length !== expectedBuf.length || !timingSafeEqual(receivedBuf, expectedBuf)) {
+      throw AppError.unauthorized('OAuth state mismatch', 'invalid_oauth_state');
+    }
+
+    const profile = await this.googleProvider.exchangeCodeForProfile({
+      code: params.code,
+      codeVerifier: stored.codeVerifier,
+    });
+
+    const session = await this.loginWithGoogleProfile(profile, meta);
     return {
-      accessToken,
-      expiresIn,
-      user: toPublicUserDto(user),
-      refreshToken: rawToken,
-      refreshMaxAgeMs,
+      session,
+      returnUrl: stored.returnUrl,
     };
   }
 

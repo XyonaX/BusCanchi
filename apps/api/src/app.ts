@@ -18,6 +18,11 @@ import {
   NodemailerAuthEmailDispatcher,
   NoopAuthEmailDispatcher,
 } from './modules/auth/email.dispatcher';
+import {
+  HttpGoogleOAuthProvider,
+  UnconfiguredGoogleOAuthProvider,
+  type GoogleOAuthProvider,
+} from './modules/auth/google-oauth.provider';
 import { createAvailabilityController } from './modules/availability/availability.controller';
 import { PrismaAvailabilityRepository } from './modules/availability/availability.repository';
 import { createAvailabilityRouter } from './modules/availability/availability.routes';
@@ -118,6 +123,7 @@ export interface CreateAppOptions {
   corsOrigins?: string[];
   healthDeps?: HealthDependencies;
   authService?: AuthService | false;
+  googleOAuthProvider?: GoogleOAuthProvider;
   searchService?: SearchService | false;
   organizationsService?: OrganizationsService | false;
   venuesService?: VenuesService | false;
@@ -183,6 +189,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use('/v1/health', createHealthRouter(options.healthDeps));
 
   if (options.authService !== false) {
+    const activeGoogleProvider =
+      options.googleOAuthProvider ??
+      (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? new HttpGoogleOAuthProvider({
+            clientId: env.GOOGLE_CLIENT_ID,
+            clientSecret: env.GOOGLE_CLIENT_SECRET,
+            callbackUrl: env.GOOGLE_CALLBACK_URL,
+          })
+        : new UnconfiguredGoogleOAuthProvider());
     const activeAuthService =
       options.authService ??
       new AuthService(
@@ -190,6 +205,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
         env.NODE_ENV === 'test'
           ? new NoopAuthEmailDispatcher()
           : new NodemailerAuthEmailDispatcher(),
+        () => new Date(),
+        activeGoogleProvider,
       );
 
     app.use('/v1/auth', createAuthRouter(createAuthController(activeAuthService)));

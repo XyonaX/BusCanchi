@@ -1,5 +1,6 @@
 import type {
   ForgotPasswordInput,
+  GoogleAuthBodyInput,
   LoginInput,
   RegisterInput,
   ResendVerificationInput,
@@ -7,11 +8,19 @@ import type {
   VerifyEmailInput,
 } from '@canchi/shared';
 import type { Request, RequestHandler } from 'express';
+import { env } from '../../config/env';
 import { getAuthContext } from '../../shared/middlewares/require-auth';
 import { getValidatedBody } from '../../shared/middlewares/validate';
 import { sendData } from '../../shared/pagination/pagination';
 import type { AuthService, SessionClientMetadata } from './auth.service';
-import { clearRefreshTokenCookie, readRefreshTokenCookie, setRefreshTokenCookie } from './cookies';
+import {
+  clearOAuthStateCookie,
+  clearRefreshTokenCookie,
+  readOAuthStateCookie,
+  readRefreshTokenCookie,
+  setOAuthStateCookie,
+  setRefreshTokenCookie,
+} from './cookies';
 
 export interface AuthController {
   register: RequestHandler;
@@ -23,6 +32,9 @@ export interface AuthController {
   me: RequestHandler;
   forgotPassword: RequestHandler;
   resetPassword: RequestHandler;
+  googleStart: RequestHandler;
+  googleCallback: RequestHandler;
+  googleIdTokenLogin: RequestHandler;
 }
 
 function extractClientMeta(req: Request): SessionClientMetadata {
@@ -113,6 +125,64 @@ export function createAuthController(authService: AuthService): AuthController {
       const result = await authService.resetPassword(dto);
       clearRefreshTokenCookie(res);
       sendData(res, result, 200);
+    },
+
+    googleStart: async (req, res) => {
+      const webBase = env.WEB_URL.replace(/\/$/, '');
+      if (!authService.isGoogleOAuthConfigured()) {
+        res.redirect(302, `${webBase}/login?error=google_oauth_unavailable`);
+        return;
+      }
+
+      const { redirectUrl, stateCookieValue } = authService.startGoogleOAuth(req.query.returnUrl);
+      setOAuthStateCookie(res, stateCookieValue);
+      res.redirect(302, redirectUrl);
+    },
+
+    googleCallback: async (req, res) => {
+      const webBase = env.WEB_URL.replace(/\/$/, '');
+      const cookieValue = readOAuthStateCookie(req);
+      clearOAuthStateCookie(res);
+
+      if (typeof req.query.error === 'string' && req.query.error.length > 0) {
+        res.redirect(302, `${webBase}/login?error=google_auth_cancelled`);
+        return;
+      }
+
+      try {
+        const { session, returnUrl } = await authService.handleGoogleOAuthCallback(
+          {
+            code: req.query.code,
+            state: req.query.state,
+            cookieValue,
+          },
+          extractClientMeta(req),
+        );
+
+        setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeMs);
+        res.redirect(302, `${webBase}${returnUrl}`);
+      } catch {
+        res.redirect(302, `${webBase}/login?error=google_auth_failed`);
+      }
+    },
+
+    googleIdTokenLogin: async (req, res) => {
+      const dto = getValidatedBody<GoogleAuthBodyInput>(req);
+      const result = await authService.authenticateWithGoogleIdToken(
+        dto.idToken,
+        extractClientMeta(req),
+      );
+
+      setRefreshTokenCookie(res, result.refreshToken, result.refreshMaxAgeMs);
+      sendData(
+        res,
+        {
+          accessToken: result.accessToken,
+          expiresIn: result.expiresIn,
+          user: result.user,
+        },
+        200,
+      );
     },
   };
 }

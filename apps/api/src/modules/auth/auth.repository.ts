@@ -8,6 +8,7 @@ export interface AuthUserRecord {
   id: string;
   email: string;
   passwordHash: string | null;
+  googleId: string | null;
   fullName: string;
   phone: string | null;
   platformRole: PlatformRoleType;
@@ -18,6 +19,12 @@ export interface AuthUserRecord {
   passwordResetExpiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface CreateGoogleUserInput {
+  email: string;
+  googleId: string;
+  fullName: string;
 }
 
 export interface CreateAuthUserInput {
@@ -61,9 +68,12 @@ export interface RotateRefreshTokenInput {
 export interface AuthRepository {
   findById(userId: string): Promise<AuthUserRecord | null>;
   findByEmail(email: string): Promise<AuthUserRecord | null>;
+  findByGoogleId(googleId: string): Promise<AuthUserRecord | null>;
   findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null>;
   findByPasswordResetTokenHash(tokenHash: string): Promise<AuthUserRecord | null>;
   createUser(input: CreateAuthUserInput): Promise<AuthUserRecord>;
+  createGoogleUser(input: CreateGoogleUserInput): Promise<AuthUserRecord>;
+  linkGoogleAccount(userId: string, googleId: string): Promise<AuthUserRecord>;
   markEmailVerified(userId: string): Promise<AuthUserRecord>;
   updateVerificationToken(
     userId: string,
@@ -107,6 +117,12 @@ export class PrismaAuthRepository implements AuthRepository {
     });
   }
 
+  async findByGoogleId(googleId: string): Promise<AuthUserRecord | null> {
+    return this.prisma.user.findUnique({
+      where: { googleId },
+    });
+  }
+
   async findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null> {
     return this.prisma.user.findFirst({
       where: { emailVerifyTokenHash: tokenHash },
@@ -147,6 +163,47 @@ export class PrismaAuthRepository implements AuthRepository {
       }
       throw err;
     }
+  }
+
+  async createGoogleUser(input: CreateGoogleUserInput): Promise<AuthUserRecord> {
+    try {
+      return await this.prisma.user.create({
+        data: {
+          email: input.email,
+          googleId: input.googleId,
+          passwordHash: null,
+          fullName: input.fullName,
+          phone: null,
+          platformRole: PlatformRole.PLAYER,
+          emailVerified: true,
+        },
+      });
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.name === 'PrismaClientKnownRequestError' &&
+        (err as unknown as { code?: string }).code === 'P2002'
+      ) {
+        throw AppError.conflict(
+          'An account with this email or Google profile already exists',
+          undefined,
+          'email_already_exists',
+        );
+      }
+      throw err;
+    }
+  }
+
+  async linkGoogleAccount(userId: string, googleId: string): Promise<AuthUserRecord> {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        googleId,
+        emailVerified: true,
+        emailVerifyTokenHash: null,
+        emailVerifyExpiresAt: null,
+      },
+    });
   }
 
   async markEmailVerified(userId: string): Promise<AuthUserRecord> {
@@ -309,6 +366,13 @@ export class InMemoryAuthRepository implements AuthRepository {
     return null;
   }
 
+  async findByGoogleId(googleId: string): Promise<AuthUserRecord | null> {
+    for (const user of this.users.values()) {
+      if (user.googleId === googleId) return user;
+    }
+    return null;
+  }
+
   async findByVerifyTokenHash(tokenHash: string): Promise<AuthUserRecord | null> {
     for (const user of this.users.values()) {
       if (user.emailVerifyTokenHash === tokenHash) return user;
@@ -338,6 +402,7 @@ export class InMemoryAuthRepository implements AuthRepository {
       id: randomUUID(),
       email: input.email,
       passwordHash: input.passwordHash,
+      googleId: null,
       fullName: input.fullName,
       phone: input.phone ?? null,
       platformRole: PlatformRole.PLAYER,
@@ -352,6 +417,56 @@ export class InMemoryAuthRepository implements AuthRepository {
 
     this.users.set(record.id, record);
     return record;
+  }
+
+  async createGoogleUser(input: CreateGoogleUserInput): Promise<AuthUserRecord> {
+    const existingEmail = await this.findByEmail(input.email);
+    const existingGoogle = await this.findByGoogleId(input.googleId);
+    if (existingEmail || existingGoogle) {
+      throw AppError.conflict(
+        'An account with this email or Google profile already exists',
+        undefined,
+        'email_already_exists',
+      );
+    }
+
+    const now = new Date();
+    const record: AuthUserRecord = {
+      id: randomUUID(),
+      email: input.email,
+      passwordHash: null,
+      googleId: input.googleId,
+      fullName: input.fullName,
+      phone: null,
+      platformRole: PlatformRole.PLAYER,
+      emailVerified: true,
+      emailVerifyTokenHash: null,
+      emailVerifyExpiresAt: null,
+      passwordResetTokenHash: null,
+      passwordResetExpiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.users.set(record.id, record);
+    return record;
+  }
+
+  async linkGoogleAccount(userId: string, googleId: string): Promise<AuthUserRecord> {
+    const user = this.users.get(userId);
+    if (!user) {
+      throw AppError.notFound('User not found');
+    }
+    const updated: AuthUserRecord = {
+      ...user,
+      googleId,
+      emailVerified: true,
+      emailVerifyTokenHash: null,
+      emailVerifyExpiresAt: null,
+      updatedAt: new Date(),
+    };
+    this.users.set(userId, updated);
+    return updated;
   }
 
   async markEmailVerified(userId: string): Promise<AuthUserRecord> {
