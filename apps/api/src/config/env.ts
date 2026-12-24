@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 const logLevelSchema = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']);
 
+function emptyToUndefined(value: unknown): unknown {
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  return value;
+}
+
 function parseTrustProxy(raw: string | undefined): boolean | number {
   if (!raw || raw === 'false' || raw === '0') return false;
   if (raw === 'true') return true;
@@ -12,20 +19,20 @@ function parseTrustProxy(raw: string | undefined): boolean | number {
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    LOG_LEVEL: logLevelSchema.optional(),
+    LOG_LEVEL: z.preprocess(emptyToUndefined, logLevelSchema.optional()),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_URL: z.string().url().default('http://localhost:3000'),
     TRUST_PROXY: z.string().optional(),
-    DATABASE_URL: z.string().min(1).optional(),
-    DIRECT_URL: z.string().min(1).optional(),
-    REDIS_URL: z.string().min(1).optional(),
-    JWT_ACCESS_SECRET: z.string().optional(),
+    DATABASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    DIRECT_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    REDIS_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    JWT_ACCESS_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
-    COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    COOKIE_SECURE: z.preprocess(emptyToUndefined, z.enum(['true', 'false']).optional()),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
-    GOOGLE_CALLBACK_URL: z.string().url().optional(),
+    GOOGLE_CALLBACK_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
     SMTP_HOST: z.string().min(1).default('localhost'),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     SMTP_SECURE: z
@@ -41,11 +48,14 @@ const envSchema = z
     MP_WEBHOOK_SECRET: z.string().optional(),
     MP_MARKETPLACE_FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
     MP_TOKEN_ENCRYPTION_KEY: z.string().optional(),
-    SUPABASE_URL: z
-      .string()
-      .url()
-      .refine((value) => value.startsWith('https://'), 'SUPABASE_URL must use https://')
-      .optional(),
+    SUPABASE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .url()
+        .refine((value) => value.startsWith('https://'), 'SUPABASE_URL must use https://')
+        .optional(),
+    ),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     SUPABASE_STORAGE_BUCKET: z.string().min(1).default('canchi-media'),
   })

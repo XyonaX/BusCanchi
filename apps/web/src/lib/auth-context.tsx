@@ -14,6 +14,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -100,43 +101,49 @@ export function AuthProvider({
     };
   }, [clearSessionState]);
 
+  const isMountedRef = useRef(true);
+  const hydrationInFlightRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (skipInitialHydration || initialUser) {
       return;
     }
 
-    let cancelled = false;
+    // Share one hydration promise across React Strict Mode mount/remount cycles
+    // so the rotating refresh_token cookie is never consumed twice on F5/reload.
+    if (!hydrationInFlightRef.current) {
+      hydrationInFlightRef.current = (async () => {
+        const nextToken = await refreshAccessToken();
 
-    async function hydrate() {
-      const nextToken = await refreshAccessToken();
-      if (cancelled) return;
+        if (!nextToken) {
+          if (!isMountedRef.current) return;
+          setUser(null);
+          setVenues([]);
+          setStatus('unauthenticated');
+          return;
+        }
 
-      if (!nextToken) {
-        setUser(null);
-        setVenues([]);
-        setStatus('unauthenticated');
-        return;
-      }
-
-      try {
-        const { user: meUser } = await authApi.me();
-        if (cancelled) return;
-        setUser(meUser);
-        setStatus('authenticated');
-      } catch {
-        if (cancelled) return;
-        clearAccessToken();
-        setUser(null);
-        setVenues([]);
-        setStatus('unauthenticated');
-      }
+        try {
+          const { user: meUser } = await authApi.me();
+          if (!isMountedRef.current) return;
+          setUser(meUser);
+          setStatus('authenticated');
+        } catch {
+          if (!isMountedRef.current) return;
+          clearAccessToken();
+          setUser(null);
+          setVenues([]);
+          setStatus('unauthenticated');
+        }
+      })();
     }
-
-    void hydrate();
-
-    return () => {
-      cancelled = true;
-    };
   }, [initialUser, skipInitialHydration]);
 
   const login = useCallback(async (input: LoginInput): Promise<AuthSessionDto> => {

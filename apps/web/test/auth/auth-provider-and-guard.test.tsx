@@ -2,6 +2,7 @@
 
 import { PlatformRole, VenueRole, type PublicUserDto } from '@canchi/shared';
 import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouteGuard } from '@/components/auth/route-guard';
 import { clearAccessToken } from '@/lib/api-client';
@@ -88,6 +89,41 @@ describe('AuthProvider and RouteGuard', () => {
     await waitFor(() => {
       expect(screen.getByTestId('auth-status')).toHaveTextContent('authenticated');
     });
+    expect(screen.getByTestId('auth-user')).toHaveTextContent('jugador@canchi.ar');
+  });
+
+  it('calls /refresh only once under React StrictMode and preserves authenticated state', async () => {
+    let refreshCalls = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/refresh') {
+        refreshCalls += 1;
+        return new Response(
+          JSON.stringify({ data: { accessToken: 'strict-token', expiresIn: 900 } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === '/api/v1/auth/me') {
+        return new Response(JSON.stringify({ data: { user: SAMPLE_PLAYER } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    render(
+      <StrictMode>
+        <AuthProvider>
+          <StatusProbe />
+        </AuthProvider>
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('authenticated');
+    });
+    expect(refreshCalls).toBe(1);
     expect(screen.getByTestId('auth-user')).toHaveTextContent('jugador@canchi.ar');
   });
 
