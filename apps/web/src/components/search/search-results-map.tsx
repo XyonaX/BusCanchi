@@ -44,6 +44,9 @@ export function SearchResultsMap({
   const mapRef = useRef<L.Map | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const isFirstFitRef = useRef(true);
+  const lastCenterKeyRef = useRef<string | null>(
+    centerLat !== undefined && centerLng !== undefined ? `${centerLat},${centerLng}` : null,
+  );
   const initialCenterRef = useRef<[number, number]>(
     centerLat !== undefined && centerLng !== undefined
       ? [centerLat, centerLng]
@@ -111,6 +114,16 @@ export function SearchResultsMap({
       isFirstFitRef.current = true;
     };
   }, [setPendingBounds]);
+
+  // Recenter map when search coordinates change via location combobox / GPS
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || centerLat === undefined || centerLng === undefined) return;
+    const nextKey = `${centerLat},${centerLng}`;
+    if (lastCenterKeyRef.current === nextKey) return;
+    lastCenterKeyRef.current = nextKey;
+    map.setView([centerLat, centerLng], Math.max(map.getZoom(), 12), { animate: true });
+  }, [centerLat, centerLng]);
 
   // Sync markers with venues, hover & selected states
   useEffect(() => {
