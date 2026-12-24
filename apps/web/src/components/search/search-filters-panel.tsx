@@ -6,10 +6,11 @@ import {
   type SportType as SportTypeValue,
   type SurfaceType as SurfaceTypeValue,
 } from '@canchi/shared';
-import { Lightbulb, LocateFixed, MapPin, RotateCcw, Umbrella, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Lightbulb, RotateCcw, Umbrella, X } from 'lucide-react';
+import { useEffect } from 'react';
 import { Button, Input, Select } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { LocationCombobox } from './location-combobox';
 import { PROVINCE_OPTIONS, RADIUS_OPTIONS, SPORT_LABELS, SURFACE_LABELS } from './search-demo-data';
 import type { SearchFilterState } from './search-url-state';
 
@@ -26,65 +27,28 @@ function FiltersFormContent({
   onChange,
   onReset,
 }: Pick<SearchFiltersPanelProps, 'filters' | 'onChange' | 'onReset'>) {
-  const [geoStatus, setGeoStatus] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [geoError, setGeoError] = useState<string | null>(null);
-
-  function handleGeolocate() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoStatus('error');
-      setGeoError('Tu navegador no permite geolocalización.');
-      return;
-    }
-
-    setGeoStatus('loading');
-    setGeoError(null);
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGeoStatus('idle');
-        onChange({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          q: '',
-        });
-      },
-      () => {
-        setGeoStatus('error');
-        setGeoError('No pudimos obtener tu ubicación. Elegí provincia o barrio.');
-      },
-      { timeout: 8000 },
-    );
-  }
-
   return (
     <div className="flex flex-col gap-5">
-      {/* Free text + GPS */}
-      <div className="flex flex-col gap-2">
-        <Input
-          label="Zona, barrio o club"
-          value={filters.q}
-          placeholder="Ej: Palermo, El Galpón"
-          leftIcon={<MapPin className="h-4 w-4" />}
-          onChange={(e) => onChange({ q: e.target.value })}
-          className="min-h-12"
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          fullWidth
-          isLoading={geoStatus === 'loading'}
-          leftIcon={<LocateFixed className="h-4 w-4 text-brand-secondary" />}
-          onClick={handleGeolocate}
-          className="min-h-12"
-        >
-          Cerca mío
-        </Button>
-        {geoError && (
-          <p role="alert" className="text-xs text-status-danger-text">
-            {geoError}
-          </p>
-        )}
-      </div>
+      {/* Location autocomplete combobox + GPS fallback */}
+      <LocationCombobox
+        value={filters.q}
+        onValueChange={(nextQuery) => onChange({ q: nextQuery })}
+        onSelectLocation={(location) =>
+          onChange({
+            q: location.query,
+            province: location.province,
+            lat: location.lat,
+            lng: location.lng,
+          })
+        }
+        onGeolocate={({ lat, lng }) =>
+          onChange({
+            lat,
+            lng,
+            q: '',
+          })
+        }
+      />
 
       {/* Radius */}
       <Select
