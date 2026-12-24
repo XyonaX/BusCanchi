@@ -255,7 +255,7 @@ describe('Google OAuth endpoints (BE-009)', () => {
     // Unverified pre-registration password must be cleared when Google verifies the email
     expect(linked?.passwordHash).toBeNull();
 
-    // Atomic repository check rejects mismatched googleId directly
+    // Sequential mismatch validation (in-memory repo cannot interleave concurrent DB transactions)
     await expect(repo.linkGoogleAccount(existing.id, 'google-sub-other')).rejects.toMatchObject({
       statusCode: 409,
       code: 'google_account_mismatch',
@@ -312,6 +312,51 @@ describe('Google OAuth endpoints (BE-009)', () => {
     ).rejects.toMatchObject({
       statusCode: 409,
       code: 'google_account_link_requires_verification',
+    });
+
+    // Non-authoritative external email without `hd` cannot create a new verified account either
+    const nonAuthSignupService = new AuthService(
+      repo,
+      new NoopAuthEmailDispatcher(),
+      () => new Date(),
+      createFakeGoogleProvider({
+        googleId: 'google-ext-new',
+        email: 'new-external@custom-domain.com',
+        emailVerified: true,
+        fullName: 'External Signup',
+      }),
+    );
+    await expect(
+      nonAuthSignupService.authenticateWithGoogleIdToken('ext-new-token-placeholder-123456'),
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'google_email_not_authoritative',
+    });
+
+    // Stale reset token cannot overwrite password or revoke sessions after Google link cleared it
+    const pendingUser = await repo.createUser({
+      email: 'pending@gmail.com',
+      passwordHash: await hashPassword('OldPass123'),
+      fullName: 'Pending Player',
+      emailVerifyTokenHash: 'hash-p',
+      emailVerifyExpiresAt: new Date(Date.now() + 60_000),
+    });
+    await repo.updatePasswordResetToken(
+      pendingUser.id,
+      'stale-reset-hash',
+      new Date(Date.now() + 60_000),
+    );
+    await repo.linkGoogleAccount(pendingUser.id, 'google-pending-1');
+    await expect(
+      repo.resetPasswordAndRevokeSessions(
+        pendingUser.id,
+        await hashPassword('NewPass123'),
+        new Date(),
+        'stale-reset-hash',
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'invalid_password_reset_token',
     });
 
     // Authoritative Workspace (`hd` matching domain) links AND preserves passwordHash

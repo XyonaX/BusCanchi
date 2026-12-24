@@ -89,6 +89,7 @@ export interface AuthRepository {
     userId: string,
     newPasswordHash: string,
     revokedAt: Date,
+    expectedResetTokenHash?: string,
   ): Promise<AuthUserRecord>;
   createRefreshToken(input: CreateRefreshTokenInput): Promise<RefreshTokenRecord>;
   findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenRecord | null>;
@@ -285,8 +286,35 @@ export class PrismaAuthRepository implements AuthRepository {
     userId: string,
     newPasswordHash: string,
     revokedAt: Date,
+    expectedResetTokenHash?: string,
   ): Promise<AuthUserRecord> {
     return this.prisma.$transaction(async (tx) => {
+      if (expectedResetTokenHash !== undefined) {
+        const result = await tx.user.updateMany({
+          where: {
+            id: userId,
+            passwordResetTokenHash: expectedResetTokenHash,
+          },
+          data: {
+            passwordHash: newPasswordHash,
+            passwordResetTokenHash: null,
+            passwordResetExpiresAt: null,
+          },
+        });
+        if (result.count === 0) {
+          throw AppError.badRequest(
+            'Invalid or already used password reset token',
+            undefined,
+            'invalid_password_reset_token',
+          );
+        }
+        await tx.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt },
+        });
+        return tx.user.findUniqueOrThrow({ where: { id: userId } });
+      }
+
       const updatedUser = await tx.user.update({
         where: { id: userId },
         data: {
@@ -573,10 +601,21 @@ export class InMemoryAuthRepository implements AuthRepository {
     userId: string,
     newPasswordHash: string,
     revokedAt: Date,
+    expectedResetTokenHash?: string,
   ): Promise<AuthUserRecord> {
     const user = this.users.get(userId);
     if (!user) {
       throw AppError.notFound('User not found');
+    }
+    if (
+      expectedResetTokenHash !== undefined &&
+      user.passwordResetTokenHash !== expectedResetTokenHash
+    ) {
+      throw AppError.badRequest(
+        'Invalid or already used password reset token',
+        undefined,
+        'invalid_password_reset_token',
+      );
     }
     const updated: AuthUserRecord = {
       ...user,

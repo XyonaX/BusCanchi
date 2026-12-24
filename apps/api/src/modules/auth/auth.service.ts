@@ -299,6 +299,12 @@ export class AuthService {
         }
         user = await this.repo.linkGoogleAccount(existingByEmail.id, profile.googleId);
       } else {
+        if (!isAuthoritativeGoogleEmail(profile)) {
+          throw AppError.forbidden(
+            'Google sign-up requires a Gmail or Google Workspace account for this domain. Register with email and password instead.',
+            'google_email_not_authoritative',
+          );
+        }
         user = await this.repo.createGoogleUser({
           email: normalizedEmail,
           googleId: profile.googleId,
@@ -534,7 +540,7 @@ export class AuthService {
     }
 
     const newPasswordHash = await hashPassword(input.newPassword);
-    await this.repo.resetPasswordAndRevokeSessions(user.id, newPasswordHash, now);
+    await this.repo.resetPasswordAndRevokeSessions(user.id, newPasswordHash, now, tokenHash);
 
     return {
       reset: true,
