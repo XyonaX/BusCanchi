@@ -12,8 +12,9 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL,
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
   },
   projects: [
     {
@@ -23,6 +24,7 @@ export default defineConfig({
     {
       name: 'chromium-mobile',
       use: { ...devices['Pixel 5'] },
+      testIgnore: /full-stack-flows\.spec\.ts/,
     },
   ],
   webServer: {
