@@ -4,7 +4,9 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { closeRedisClient } from './config/redis';
 
-const app = createApp();
+const app = createApp({
+  ...(env.RATE_LIMIT_AUTH_MAX ? { rateLimitOverrides: { authMax: env.RATE_LIMIT_AUTH_MAX } } : {}),
+});
 
 const server = app.listen(env.API_PORT, () => {
   logger.info({ port: env.API_PORT, env: env.NODE_ENV }, 'Canchi API server listening');

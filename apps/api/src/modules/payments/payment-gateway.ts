@@ -197,9 +197,34 @@ export class MockMercadoPagoGateway implements PaymentGateway {
 
   async fetchPayment(externalPaymentId: string): Promise<ExternalPaymentDetails> {
     const found = this.payments.get(externalPaymentId);
-    if (!found) {
-      throw AppError.notFound('External payment not found');
+    if (found) {
+      return found;
     }
-    return found;
+
+    if (externalPaymentId.startsWith('mock_approved_')) {
+      const bookingId = externalPaymentId.slice('mock_approved_'.length);
+      const matchingPreference = [...this.preferences]
+        .reverse()
+        .find((pref) => pref.bookingId === bookingId);
+
+      if (matchingPreference) {
+        return {
+          externalPaymentId,
+          externalReference: matchingPreference.bookingId,
+          status: 'approved',
+          amountCents: matchingPreference.amountCents,
+          rawPayload: {
+            id: externalPaymentId,
+            external_reference: matchingPreference.bookingId,
+            status: 'approved',
+            transaction_amount: matchingPreference.amountCents / 100,
+            mock: true,
+          },
+          paidAt: new Date(),
+        };
+      }
+    }
+
+    throw AppError.notFound('External payment not found');
   }
 }
