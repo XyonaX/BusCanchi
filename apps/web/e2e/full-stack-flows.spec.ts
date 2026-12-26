@@ -12,6 +12,30 @@ function signMercadoPagoWebhook(dataId: string, requestId: string, ts: string): 
   return `ts=${ts},v1=${v1}`;
 }
 
+function getArgentinaTomorrowIsoDate(): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const todayIso = formatter.format(new Date());
+  const tomorrowNoon = new Date(Date.parse(`${todayIso}T12:00:00-03:00`) + 86_400_000);
+  return formatter.format(tomorrowNoon);
+}
+
+function getTomorrowArgentinaIsoDate(): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const todayIso = formatter.format(new Date());
+  const tomorrowNoon = new Date(new Date(`${todayIso}T12:00:00-03:00`).getTime() + 86_400_000);
+  return formatter.format(tomorrowNoon);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Full-stack B2C & B2B E2E flows (FE-034)', () => {
@@ -32,20 +56,34 @@ test.describe('Full-stack B2C & B2B E2E flows (FE-034)', () => {
 
     // 2. Search Palermo padel venues against real PostGIS API (no demo fallback)
     await page.goto('/buscar?q=Palermo&sport=PADEL');
-    await expect(page.getByText('El Galpón Pádel & Fútbol - Sede Palermo')).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.getByText(/datos de ejemplo/i)).not.toBeVisible();
-
     const venueCard = page
       .locator('article')
       .filter({ hasText: 'El Galpón Pádel & Fútbol - Sede Palermo' })
       .first();
+    await expect(
+      venueCard.getByRole('link', {
+        name: 'El Galpón Pádel & Fútbol - Sede Palermo',
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/datos de ejemplo/i)).not.toBeVisible();
+
     await venueCard.getByRole('link', { name: 'Ver horarios' }).click();
     await page.waitForURL(/\/canchas\/el-galpon-palermo/, { timeout: 15_000 });
 
     // 3. Select tomorrow's first available slot and start checkout hold
-    await page.getByRole('button', { name: /Mañana/i }).click();
+    const tomorrowIso = getTomorrowArgentinaIsoDate();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes('/availability') &&
+          res.url().includes(`date=${tomorrowIso}`) &&
+          res.request().method() === 'GET' &&
+          res.ok(),
+        { timeout: 15_000 },
+      ),
+      page.getByRole('button', { name: /Mañana/i }).click(),
+    ]);
     await page
       .getByRole('button', { name: /Disponible/i })
       .first()
@@ -83,11 +121,11 @@ test.describe('Full-stack B2C & B2B E2E flows (FE-034)', () => {
       );
       expect(webhookResponse.status()).toBe(200);
 
+      const returnUrl = `${BASE_URL}/reservas/retorno?result=success&bookingId=${encodeURIComponent(bookingId)}&payment_id=${encodeURIComponent(paymentDataId)}`;
       await route.fulfill({
-        status: 302,
-        headers: {
-          location: `${BASE_URL}/reservas/retorno?result=success&bookingId=${encodeURIComponent(bookingId)}&payment_id=${encodeURIComponent(paymentDataId)}`,
-        },
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><html><body><script>window.location.replace(${JSON.stringify(returnUrl)});</script></body></html>`,
       });
     };
 
@@ -104,16 +142,15 @@ test.describe('Full-stack B2C & B2B E2E flows (FE-034)', () => {
     // 6. Navigate to /mis-reservas and open the QR ticket
     await page.getByRole('link', { name: 'Ir a Mis reservas' }).click();
     await page.waitForURL(/\/mis-reservas$/, { timeout: 15_000 });
-    await expect(page.getByText('El Galpón Pádel & Fútbol - Sede Palermo')).toBeVisible({
+    await expect(
+      page.getByRole('heading', { name: 'El Galpón Pádel & Fútbol - Sede Palermo' }).first(),
+    ).toBeVisible({
       timeout: 15_000,
     });
-    await page
-      .getByRole('link', { name: /Ver ticket y QR/i })
-      .first()
-      .click();
+    await page.locator(`a[href="/mis-reservas/${bookingId}"]`).click();
 
     await page.waitForURL(new RegExp(`/mis-reservas/${bookingId}`), { timeout: 15_000 });
-    await expect(page.getByText(/CNH-[A-F0-9]+/)).toBeVisible();
+    await expect(page.getByText(/CNH-[A-F0-9]+/).first()).toBeVisible();
     await expect(page.getByRole('img', { name: /Código QR de la reserva/i })).toBeVisible();
   });
 
