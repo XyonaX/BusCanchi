@@ -200,6 +200,46 @@ jobs:
     needs: [detect-workspace, test-api, test-web]
     if: needs.detect-workspace.outputs.has_e2e == 'true'
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_USER: canchi
+          POSTGRES_PASSWORD: canchi_ci_password
+          POSTGRES_DB: canchi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U canchi -d canchi_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      COOKIE_SECURE: 'false'
+      API_PORT: '4000'
+      WEB_URL: http://127.0.0.1:3000
+      API_INTERNAL_URL: http://127.0.0.1:4000
+      DATABASE_URL: postgresql://canchi:canchi_ci_password@localhost:5432/canchi_test
+      DIRECT_URL: postgresql://canchi:canchi_ci_password@localhost:5432/canchi_test
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long
+      JWT_REFRESH_SECRET: ci_refresh_secret_min_32_characters_long
+      MP_WEBHOOK_SECRET: e2e_mp_webhook_secret_32_chars_min
+      RATE_LIMIT_AUTH_MAX: '200'
+      E2E_FULL_STACK: 'true'
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -218,19 +258,50 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Shared & Web app
-        run: pnpm turbo run build --filter=web
+      - name: Run Prisma migrations and E2E seed
+        if: hashFiles('apps/api/prisma/schema.prisma') != ''
+        run: |
+          pnpm --filter api exec prisma migrate deploy
+          pnpm --filter api db:generate
+          pnpm --filter api exec tsx prisma/seed-e2e.ts
+
+      - name: Build Shared, API & Web app
+        run: pnpm turbo run build --filter=api --filter=web
 
       - name: Install Playwright browsers
         run: pnpm --filter web exec playwright install --with-deps chromium
 
-      - name: Run E2E tests
-        run: pnpm test:e2e
+      - name: Run full-stack E2E tests
+        run: |
+          NODE_ENV=development node apps/api/dist/server.js > /tmp/canchi-api-e2e.log 2>&1 &
+          API_PID=$!
+          trap 'kill $API_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4000/v1/health/ready > /dev/null; then
+              echo "API server ready on :4000"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "API server failed to become ready"
+              cat /tmp/canchi-api-e2e.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if ! pnpm test:e2e; then
+            echo "--- API E2E server log ---"
+            cat /tmp/canchi-api-e2e.log || true
+            exit 1
+          fi
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: apps/web/playwright-report/
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
           retention-days: 7

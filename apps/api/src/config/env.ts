@@ -23,6 +23,10 @@ const envSchema = z
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_URL: z.string().url().default('http://localhost:3000'),
     TRUST_PROXY: z.string().optional(),
+    RATE_LIMIT_AUTH_MAX: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().positive().max(1000).optional(),
+    ),
     DATABASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     DIRECT_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     REDIS_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -94,6 +98,8 @@ const envSchema = z
       API_PORT: val.API_PORT,
       WEB_URL: val.WEB_URL,
       TRUST_PROXY: parseTrustProxy(val.TRUST_PROXY),
+      // Strictly ignored in production so auth rate limiting can never be loosened via env override.
+      RATE_LIMIT_AUTH_MAX: val.NODE_ENV === 'production' ? undefined : val.RATE_LIMIT_AUTH_MAX,
       DATABASE_URL:
         val.DATABASE_URL ??
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',

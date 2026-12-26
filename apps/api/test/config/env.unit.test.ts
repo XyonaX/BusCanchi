@@ -28,4 +28,21 @@ describe('parseEnv empty optional values handling', () => {
       }),
     ).toThrow(/SUPABASE_URL must use https:\/\//);
   });
+
+  it('allows RATE_LIMIT_AUTH_MAX outside production and strictly ignores it in production', () => {
+    const devParsed = parseEnv({
+      NODE_ENV: 'development',
+      RATE_LIMIT_AUTH_MAX: '200',
+    });
+    expect(devParsed.RATE_LIMIT_AUTH_MAX).toBe(200);
+
+    const prodParsed = parseEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/canchi',
+      REDIS_URL: 'redis://localhost:6379',
+      JWT_ACCESS_SECRET: 'production_secret_with_more_than_32_characters',
+      RATE_LIMIT_AUTH_MAX: '200',
+    });
+    expect(prodParsed.RATE_LIMIT_AUTH_MAX).toBeUndefined();
+  });
 });
