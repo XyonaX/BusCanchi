@@ -3,10 +3,12 @@
 import type {
   AuthSessionDto,
   LoginInput,
+  MyVenueDto,
   PublicUserDto,
   RegisterInput,
   ResendVerificationInput,
   VenueRole,
+  VenueStatus,
 } from '@canchi/shared';
 import {
   createContext,
@@ -21,6 +23,7 @@ import {
 import {
   authApi,
   clearAccessToken,
+  getAccessToken,
   refreshAccessToken,
   setAccessToken,
   setOnUnauthorized,
@@ -32,6 +35,10 @@ export interface UserVenueMembership {
   venueId: string;
   venueName: string;
   role: VenueRole;
+  status?: VenueStatus;
+  organizationId?: string;
+  organizationName?: string;
+  slug?: string;
 }
 
 export interface AuthContextValue {
@@ -45,6 +52,40 @@ export interface AuthContextValue {
   logout: () => Promise<void>;
   resendVerification: (input: ResendVerificationInput) => Promise<{ sent: true; message: string }>;
   refreshSession: () => Promise<boolean>;
+  refreshVenues: () => Promise<readonly UserVenueMembership[]>;
+}
+
+async function loadMyVenueMemberships(): Promise<readonly UserVenueMembership[]> {
+  try {
+    const token = getAccessToken();
+    const headers: HeadersInit = { Accept: 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch('/api/v1/venues/mine', {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+    });
+    if (!response.ok) {
+      return [];
+    }
+
+    const payload = (await response.json()) as { data?: MyVenueDto[] };
+    const list = Array.isArray(payload?.data) ? payload.data : [];
+    return list.map((venue) => ({
+      venueId: venue.id,
+      venueName: venue.name,
+      role: venue.role,
+      status: venue.status,
+      organizationId: venue.organizationId,
+      organizationName: venue.organizationName,
+      slug: venue.slug,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -76,6 +117,14 @@ export function AuthProvider({
     setStatus('unauthenticated');
   }, []);
 
+  const refreshVenues = useCallback(async (): Promise<readonly UserVenueMembership[]> => {
+    const memberships = await loadMyVenueMemberships();
+    if (isMountedRef.current) {
+      setVenues(memberships);
+    }
+    return memberships;
+  }, []);
+
   const refreshSession = useCallback(async (): Promise<boolean> => {
     const nextToken = await refreshAccessToken();
     if (!nextToken) {
@@ -84,8 +133,12 @@ export function AuthProvider({
     }
 
     try {
-      const { user: meUser } = await authApi.me();
+      const [{ user: meUser }, memberships] = await Promise.all([
+        authApi.me(),
+        loadMyVenueMemberships(),
+      ]);
       setUser(meUser);
+      setVenues(memberships);
       setStatus('authenticated');
       return true;
     } catch {
@@ -131,9 +184,13 @@ export function AuthProvider({
         }
 
         try {
-          const { user: meUser } = await authApi.me();
+          const [{ user: meUser }, memberships] = await Promise.all([
+            authApi.me(),
+            loadMyVenueMemberships(),
+          ]);
           if (!isMountedRef.current) return;
           setUser(meUser);
+          setVenues(memberships);
           setStatus('authenticated');
         } catch {
           if (!isMountedRef.current) return;
@@ -149,7 +206,9 @@ export function AuthProvider({
   const login = useCallback(async (input: LoginInput): Promise<AuthSessionDto> => {
     const session = await authApi.login(input);
     setAccessToken(session.accessToken);
+    const memberships = await loadMyVenueMemberships();
     setUser(session.user);
+    setVenues(memberships);
     setStatus('authenticated');
     return session;
   }, []);
@@ -188,8 +247,19 @@ export function AuthProvider({
       logout,
       resendVerification,
       refreshSession,
+      refreshVenues,
     }),
-    [user, status, venues, login, register, logout, resendVerification, refreshSession],
+    [
+      user,
+      status,
+      venues,
+      login,
+      register,
+      logout,
+      resendVerification,
+      refreshSession,
+      refreshVenues,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

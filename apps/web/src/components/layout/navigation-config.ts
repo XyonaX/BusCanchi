@@ -20,7 +20,7 @@ export const MARKETPLACE_NAV_ITEMS: readonly MarketplaceNavItem[] = [
 ] as const;
 
 export interface DashboardNavItem {
-  key: 'agenda' | 'canchas' | 'precios' | 'kpis' | 'equipo' | 'onboarding';
+  key: 'agenda' | 'canchas' | 'precios' | 'kpis' | 'equipo' | 'sedes' | 'onboarding';
   label: string;
   href: string;
   ownerOnly?: boolean;
@@ -32,13 +32,14 @@ export const DASHBOARD_NAV_ITEMS: readonly DashboardNavItem[] = [
   { key: 'precios', label: 'Horarios y Precios', href: '/gestion/precios' },
   { key: 'kpis', label: 'KPIs y Reportes', href: '/gestion/kpis' },
   { key: 'equipo', label: 'Equipo y Roles', href: '/gestion/equipo', ownerOnly: true },
+  { key: 'sedes', label: 'Mis Sedes', href: '/gestion/sedes', ownerOnly: true },
   { key: 'onboarding', label: 'Nueva Sede', href: '/gestion/onboarding', ownerOnly: true },
 ] as const;
 
 export interface VenueSummaryOption {
   id: string;
   name: string;
-  status: 'APPROVED' | 'PENDING_REVIEW' | 'SUSPENDED';
+  status: 'APPROVED' | 'PENDING_REVIEW' | 'REJECTED' | 'SUSPENDED';
 }
 
 export const DEFAULT_DEMO_VENUES: readonly VenueSummaryOption[] = [
