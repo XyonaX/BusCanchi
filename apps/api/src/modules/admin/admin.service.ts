@@ -1,6 +1,8 @@
 import {
   ModerationTargetStatus,
+  type AdminAuditLogItemDto,
   type AdminVenueModerationDto,
+  type ListAdminAuditLogsQuery,
   type ListAdminVenuesQuery,
   type UpdateVenueModerationStatusInput,
   type VenueModerationResultDto,
@@ -8,13 +10,18 @@ import {
 import type { AvailabilityCacheInvalidator } from '../../shared/cache/availability-cache';
 import { AppError } from '../../shared/errors/app-error';
 import type { AdminModerationNotificationDispatcher } from './admin-notification.dispatcher';
-import type { AdminRepository, AdminVenueRecord } from './admin.repository';
+import type {
+  AdminAuditLogEntryRecord,
+  AdminRepository,
+  AdminVenueRecord,
+} from './admin.repository';
 
 function toAdminVenueDto(record: AdminVenueRecord): AdminVenueModerationDto {
   return {
     id: record.id,
     organizationId: record.organizationId,
     organizationName: record.organizationName,
+    organizationCuit: record.organizationCuit,
     ownerId: record.ownerId,
     ownerEmail: record.ownerEmail,
     ownerFullName: record.ownerFullName,
@@ -22,12 +29,39 @@ function toAdminVenueDto(record: AdminVenueRecord): AdminVenueModerationDto {
     name: record.name,
     province: record.province,
     city: record.city,
+    neighborhood: record.neighborhood,
     address: record.address,
+    whatsappPhone: record.whatsappPhone,
+    latitude: record.latitude,
+    longitude: record.longitude,
+    depositPercent: record.depositPercent,
+    cancelNoticeHours: record.cancelNoticeHours,
     status: record.status,
     rejectionReason: record.rejectionReason,
     approvedAt: record.approvedAt ? record.approvedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function toAdminAuditLogItemDto(record: AdminAuditLogEntryRecord): AdminAuditLogItemDto {
+  return {
+    id: record.id,
+    actorId: record.actorId,
+    actorEmail: record.actorEmail,
+    actorFullName: record.actorFullName,
+    organizationId: record.organizationId,
+    organizationName: record.organizationName,
+    venueId: record.venueId,
+    venueName: record.venueName,
+    entityType: record.entityType,
+    entityId: record.entityId,
+    action: record.action,
+    previousState: record.previousState,
+    newState: record.newState,
+    reason: record.reason,
+    ipAddress: record.ipAddress,
+    createdAt: record.createdAt.toISOString(),
   };
 }
 
@@ -55,6 +89,16 @@ export class AdminService {
     const { items, total } = await this.repo.listVenues(query);
     return {
       items: items.map(toAdminVenueDto),
+      total,
+    };
+  }
+
+  async listAuditLogs(
+    query: ListAdminAuditLogsQuery,
+  ): Promise<{ items: AdminAuditLogItemDto[]; total: number }> {
+    const { items, total } = await this.repo.listAuditLogs(query);
+    return {
+      items: items.map(toAdminAuditLogItemDto),
       total,
     };
   }

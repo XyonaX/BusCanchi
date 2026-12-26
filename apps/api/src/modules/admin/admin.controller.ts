@@ -1,4 +1,8 @@
-import type { ListAdminVenuesQuery, UpdateVenueModerationStatusInput } from '@canchi/shared';
+import type {
+  ListAdminAuditLogsQuery,
+  ListAdminVenuesQuery,
+  UpdateVenueModerationStatusInput,
+} from '@canchi/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../shared/errors/app-error';
 import {
@@ -12,6 +16,7 @@ import type { AdminService } from './admin.service';
 export interface AdminController {
   listVenues: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   updateVenueStatus: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  listAuditLogs: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 export function createAdminController(service: AdminService): AdminController {
@@ -36,6 +41,16 @@ export function createAdminController(service: AdminService): AdminController {
         const body = getValidatedBody<UpdateVenueModerationStatusInput>(req);
         const result = await service.updateVenueStatus(venueId, actorId, body, req.ip);
         sendData(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    async listAuditLogs(req, res, next) {
+      try {
+        const query = getValidatedQuery<ListAdminAuditLogsQuery>(req);
+        const { items, total } = await service.listAuditLogs(query);
+        res.status(200).json(buildPaginatedResponse(items, total, query));
       } catch (err) {
         next(err);
       }

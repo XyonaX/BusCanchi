@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { ListAdminVenuesQuery, ModerationTargetStatus, VenueStatus } from '@canchi/shared';
+import type {
+  ListAdminAuditLogsQuery,
+  ListAdminVenuesQuery,
+  ModerationTargetStatus,
+  VenueStatus,
+} from '@canchi/shared';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../../config/prisma';
 
@@ -7,6 +12,7 @@ export interface AdminVenueRecord {
   id: string;
   organizationId: string;
   organizationName: string;
+  organizationCuit: string;
   ownerId: string;
   ownerEmail: string;
   ownerFullName: string;
@@ -14,7 +20,13 @@ export interface AdminVenueRecord {
   name: string;
   province: string;
   city: string;
+  neighborhood: string | null;
   address: string;
+  whatsappPhone: string | null;
+  latitude: number;
+  longitude: number;
+  depositPercent: number;
+  cancelNoticeHours: number;
   status: VenueStatus;
   rejectionReason: string | null;
   approvedAt: Date | null;
@@ -27,6 +39,25 @@ export interface AdminAuditLogRecord {
   actorId: string;
   previousStatus: VenueStatus;
   newStatus: VenueStatus;
+  reason: string | null;
+  ipAddress: string | null;
+  createdAt: Date;
+}
+
+export interface AdminAuditLogEntryRecord {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorFullName: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  venueId: string | null;
+  venueName: string | null;
+  entityType: string;
+  entityId: string;
+  action: string;
+  previousState: Record<string, unknown> | null;
+  newState: Record<string, unknown> | null;
   reason: string | null;
   ipAddress: string | null;
   createdAt: Date;
@@ -50,6 +81,9 @@ export interface AdminRepository {
   updateVenueStatusWithAudit(
     data: UpdateVenueStatusWithAuditData,
   ): Promise<{ venue: AdminVenueRecord; auditLog: AdminAuditLogRecord }>;
+  listAuditLogs(
+    query: ListAdminAuditLogsQuery,
+  ): Promise<{ items: AdminAuditLogEntryRecord[]; total: number }>;
 }
 
 const ADMIN_VENUE_SELECT = {
@@ -59,7 +93,13 @@ const ADMIN_VENUE_SELECT = {
   name: true,
   province: true,
   city: true,
+  neighborhood: true,
   address: true,
+  whatsappPhone: true,
+  latitude: true,
+  longitude: true,
+  depositPercent: true,
+  cancelNoticeHours: true,
   status: true,
   rejectionReason: true,
   approvedAt: true,
@@ -68,6 +108,7 @@ const ADMIN_VENUE_SELECT = {
   organization: {
     select: {
       name: true,
+      cuit: true,
       ownerId: true,
       owner: {
         select: {
@@ -86,6 +127,7 @@ function mapAdminVenue(row: RawAdminVenue): AdminVenueRecord {
     id: row.id,
     organizationId: row.organizationId,
     organizationName: row.organization.name,
+    organizationCuit: row.organization.cuit,
     ownerId: row.organization.ownerId,
     ownerEmail: row.organization.owner.email,
     ownerFullName: row.organization.owner.fullName,
@@ -93,13 +135,26 @@ function mapAdminVenue(row: RawAdminVenue): AdminVenueRecord {
     name: row.name,
     province: row.province,
     city: row.city,
+    neighborhood: row.neighborhood,
     address: row.address,
+    whatsappPhone: row.whatsappPhone,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    depositPercent: row.depositPercent,
+    cancelNoticeHours: row.cancelNoticeHours,
     status: row.status,
     rejectionReason: row.rejectionReason,
     approvedAt: row.approvedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function asJsonRecord(value: Prisma.JsonValue | null): Record<string, unknown> | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
 }
 
 export class PrismaAdminRepository implements AdminRepository {
@@ -126,6 +181,7 @@ export class PrismaAdminRepository implements AdminRepository {
         { city: { contains: query.q, mode: 'insensitive' } },
         { province: { contains: query.q, mode: 'insensitive' } },
         { organization: { name: { contains: query.q, mode: 'insensitive' } } },
+        { organization: { cuit: { contains: query.q, mode: 'insensitive' } } },
       ];
     }
 
@@ -198,11 +254,65 @@ export class PrismaAdminRepository implements AdminRepository {
       };
     });
   }
+
+  async listAuditLogs(
+    query: ListAdminAuditLogsQuery,
+  ): Promise<{ items: AdminAuditLogEntryRecord[]; total: number }> {
+    const where: Prisma.AuditLogWhereInput = {};
+    if (query.entityType) {
+      where.entityType = query.entityType;
+    }
+    if (query.action) {
+      where.action = query.action;
+    }
+    if (query.venueId) {
+      where.venueId = query.venueId;
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    const [total, rows] = await this.client.$transaction([
+      this.client.auditLog.count({ where }),
+      this.client.auditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+        include: {
+          actor: { select: { email: true, fullName: true } },
+          organization: { select: { name: true } },
+          venue: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    return {
+      total,
+      items: rows.map((row) => ({
+        id: row.id,
+        actorId: row.actorId,
+        actorEmail: row.actor?.email ?? null,
+        actorFullName: row.actor?.fullName ?? null,
+        organizationId: row.organizationId,
+        organizationName: row.organization?.name ?? null,
+        venueId: row.venueId,
+        venueName: row.venue?.name ?? null,
+        entityType: row.entityType,
+        entityId: row.entityId,
+        action: row.action,
+        previousState: asJsonRecord(row.previousState),
+        newState: asJsonRecord(row.newState),
+        reason: row.reason,
+        ipAddress: row.ipAddress,
+        createdAt: row.createdAt,
+      })),
+    };
+  }
 }
 
 export class InMemoryAdminRepository implements AdminRepository {
   private readonly venues = new Map<string, AdminVenueRecord>();
   readonly auditLogs: AdminAuditLogRecord[] = [];
+  readonly auditLogEntries: AdminAuditLogEntryRecord[] = [];
 
   seedVenue(venue: AdminVenueRecord): void {
     this.venues.set(venue.id, { ...venue });
@@ -216,7 +326,13 @@ export class InMemoryAdminRepository implements AdminRepository {
       .filter((venue) => {
         if (query.status && venue.status !== query.status) return false;
         if (normalizedQ) {
-          const haystack = [venue.name, venue.city, venue.province, venue.organizationName]
+          const haystack = [
+            venue.name,
+            venue.city,
+            venue.province,
+            venue.organizationName,
+            venue.organizationCuit,
+          ]
             .join(' ')
             .toLowerCase();
           if (!haystack.includes(normalizedQ)) return false;
@@ -266,10 +382,48 @@ export class InMemoryAdminRepository implements AdminRepository {
       createdAt: now,
     };
     this.auditLogs.push(auditLog);
+    this.auditLogEntries.push({
+      id: auditLog.id,
+      actorId: data.actorId,
+      actorEmail: null,
+      actorFullName: null,
+      organizationId: data.organizationId,
+      organizationName: existing.organizationName,
+      venueId: data.venueId,
+      venueName: existing.name,
+      entityType: 'Venue',
+      entityId: data.venueId,
+      action: `VENUE_STATUS_${data.newStatus}`,
+      previousState: { status: data.previousStatus },
+      newState: { status: data.newStatus },
+      reason: data.reason,
+      ipAddress: data.ipAddress,
+      createdAt: now,
+    });
 
     return {
       venue: { ...updated },
       auditLog: { ...auditLog },
+    };
+  }
+
+  async listAuditLogs(
+    query: ListAdminAuditLogsQuery,
+  ): Promise<{ items: AdminAuditLogEntryRecord[]; total: number }> {
+    const filtered = this.auditLogEntries
+      .filter((entry) => {
+        if (query.entityType && entry.entityType !== query.entityType) return false;
+        if (query.action && entry.action !== query.action) return false;
+        if (query.venueId && entry.venueId !== query.venueId) return false;
+        return true;
+      })
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+    const total = filtered.length;
+    const start = (query.page - 1) * query.limit;
+    return {
+      items: filtered.slice(start, start + query.limit).map((e) => ({ ...e })),
+      total,
     };
   }
 }

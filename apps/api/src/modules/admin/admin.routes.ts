@@ -1,4 +1,5 @@
 import {
+  listAdminAuditLogsQuerySchema,
   listAdminVenuesQuerySchema,
   PlatformRole,
   updateVenueModerationStatusSchema,
@@ -27,6 +28,13 @@ export function createAdminRouter(controller: AdminController): Router {
     validateParams(venueIdParamsSchema),
     validateBody(updateVenueModerationStatusSchema),
     controller.updateVenueStatus,
+  );
+  router.get(
+    '/audit-logs',
+    requireAuth,
+    requirePlatformRole(PlatformRole.PLATFORM_ADMIN),
+    validateQuery(listAdminAuditLogsQuerySchema),
+    controller.listAuditLogs,
   );
 
   return router;

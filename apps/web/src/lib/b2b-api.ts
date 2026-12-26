@@ -2,10 +2,14 @@ import type {
   CourtDto,
   CreateCourtInput,
   CreateOrganizationInput,
+  CreatePricingRuleInput,
   CreateVenueInput,
   DeleteCourtResultDto,
   MyVenueDto,
+  OperatingHourDto,
   OrganizationDto,
+  PricingRuleDto,
+  PutOperatingHoursInput,
   UpdateCourtInput,
   UpdateVenueInput,
   VenueDto,
@@ -170,6 +174,35 @@ export const b2bApi = {
   deleteVenuePhoto(venueId: string, photoId: string): Promise<{ deleted: true }> {
     return apiClient.delete<{ deleted: true }>(
       `/venues/${encodeURIComponent(venueId)}/photos/${encodeURIComponent(photoId)}`,
+    );
+  },
+
+  getVenueHours(venueId: string, signal?: AbortSignal): Promise<OperatingHourDto[]> {
+    return apiClient.get<OperatingHourDto[]>(`/venues/${encodeURIComponent(venueId)}/hours`, {
+      signal,
+    });
+  },
+
+  putVenueHours(venueId: string, input: PutOperatingHoursInput): Promise<OperatingHourDto[]> {
+    return apiClient.put<OperatingHourDto[]>(`/venues/${encodeURIComponent(venueId)}/hours`, input);
+  },
+
+  listCourtPricingRules(courtId: string, signal?: AbortSignal): Promise<PricingRuleDto[]> {
+    return apiClient.get<PricingRuleDto[]>(`/courts/${encodeURIComponent(courtId)}/pricing-rules`, {
+      signal,
+    });
+  },
+
+  createCourtPricingRule(courtId: string, input: CreatePricingRuleInput): Promise<PricingRuleDto> {
+    return apiClient.post<PricingRuleDto>(
+      `/courts/${encodeURIComponent(courtId)}/pricing-rules`,
+      input,
+    );
+  },
+
+  deletePricingRule(ruleId: string): Promise<{ deleted: true; ruleId: string }> {
+    return apiClient.delete<{ deleted: true; ruleId: string }>(
+      `/pricing-rules/${encodeURIComponent(ruleId)}`,
     );
   },
 };

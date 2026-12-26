@@ -5,7 +5,7 @@ import { ArrowLeft, Building2, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
-import { Card, Skeleton } from '@/components/ui';
+import { Badge, Card, Skeleton } from '@/components/ui';
 import { useAuth } from '@/lib/auth-context';
 import { buildLoginUrl } from '@/lib/return-url';
 
@@ -83,6 +83,11 @@ export function RouteGuard({
         <Card className="w-full p-6 text-center sm:p-8">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-status-danger-border bg-status-danger-bg text-danger-solid">
             <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div className="mb-3 flex justify-center">
+            <Badge variant="danger" className="tabular-nums">
+              Error 403
+            </Badge>
           </div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-text-primary">
             Acceso restringido
