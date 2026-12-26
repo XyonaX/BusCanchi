@@ -12,18 +12,6 @@ function signMercadoPagoWebhook(dataId: string, requestId: string, ts: string): 
   return `ts=${ts},v1=${v1}`;
 }
 
-function getArgentinaTomorrowIsoDate(): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Argentina/Buenos_Aires',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const todayIso = formatter.format(new Date());
-  const tomorrowNoon = new Date(Date.parse(`${todayIso}T12:00:00-03:00`) + 86_400_000);
-  return formatter.format(tomorrowNoon);
-}
-
 function getTomorrowArgentinaIsoDate(): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Argentina/Buenos_Aires',
