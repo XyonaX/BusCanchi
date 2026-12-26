@@ -328,4 +328,156 @@ describe('KpisDashboardView (FE-029 & FE-030)', () => {
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('68,5%')).toBeInTheDocument();
   });
+
+  it('exports CSV with active filters, shows loading state, downloads blob, and displays success toast (FE-031)', async () => {
+    let resolveExport!: (res: Response) => void;
+    const exportPromise = new Promise<Response>((resolve) => {
+      resolveExport = resolve;
+    });
+
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/kpis/export')) {
+        return exportPromise;
+      }
+      const data = url.includes('/heatmap')
+        ? MOCK_HEATMAP
+        : url.includes('/courts-ranking')
+          ? MOCK_RANKING
+          : MOCK_OVERVIEW;
+      return new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const createObjectUrlSpy = vi.fn().mockReturnValue('blob:canchi-kpis-csv');
+    const revokeObjectUrlSpy = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlSpy,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectUrlSpy,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    renderDashboard();
+    await screen.findByText('68,5%');
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: /filtrar por sede/i }),
+      '11111111-1111-4111-8111-111111111111',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: /filtrar por deporte/i }),
+      SportType.PADEL,
+    );
+    await screen.findByText('68,5%');
+
+    const csvBtn = screen.getByRole('button', { name: /exportar csv/i });
+    const pdfBtn = screen.getByRole('button', { name: /exportar pdf/i });
+    await user.click(csvBtn);
+
+    await waitFor(() => {
+      expect(csvBtn).toHaveAttribute('aria-busy', 'true');
+      expect(pdfBtn).toBeDisabled();
+    });
+
+    const exportCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/kpis/export'));
+    expect(exportCall).toBeDefined();
+    const parsedUrl = new URL(String(exportCall?.[0]), 'http://localhost');
+    expect(parsedUrl.searchParams.get('format')).toBe('csv');
+    expect(parsedUrl.searchParams.get('venueId')).toBe('11111111-1111-4111-8111-111111111111');
+    expect(parsedUrl.searchParams.get('sport')).toBe(SportType.PADEL);
+
+    resolveExport(
+      new Response('\uFEFFReporte,KPIs\r\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="canchi-kpis-test.csv"',
+        },
+      }),
+    );
+
+    expect(await screen.findByText('Reporte CSV descargado')).toBeInTheDocument();
+    expect(screen.getByText('Se descargó canchi-kpis-test.csv.')).toBeInTheDocument();
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:canchi-kpis-csv');
+    expect(pdfBtn).not.toBeDisabled();
+  });
+
+  it('exports PDF with Accept application/pdf and handles export error with danger toast (FE-031)', async () => {
+    let failExport = false;
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/kpis/export')) {
+        if (failExport) {
+          return new Response(
+            JSON.stringify({
+              error: { code: 'insufficient_venue_role', message: 'Forbidden' },
+            }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('%PDF-1.3 mock', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="canchi-kpis-test.pdf"',
+          },
+        });
+      }
+      const data = url.includes('/heatmap')
+        ? MOCK_HEATMAP
+        : url.includes('/courts-ranking')
+          ? MOCK_RANKING
+          : MOCK_OVERVIEW;
+      return new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue('blob:canchi-kpis-pdf'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    renderDashboard();
+    await screen.findByText('68,5%');
+
+    const pdfBtn = screen.getByRole('button', { name: /exportar pdf/i });
+    await user.click(pdfBtn);
+
+    expect(await screen.findByText('Reporte PDF descargado')).toBeInTheDocument();
+    const pdfCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/kpis/export'));
+    expect((pdfCall?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+      Accept: 'application/pdf',
+    });
+
+    failExport = true;
+    await user.click(pdfBtn);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No pudimos exportar en PDF');
+    expect(alert).toHaveTextContent('No tenés permisos para exportar reportes de estas sedes.');
+    expect(pdfBtn).not.toBeDisabled();
+  });
 });
