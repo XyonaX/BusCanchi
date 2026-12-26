@@ -109,6 +109,33 @@ export interface UpdateBookingOperationalStatusData {
   now: Date;
 }
 
+export interface SettleBookingBalanceData {
+  bookingId: string;
+  venueId: string;
+  organizationId: string;
+  actorId: string;
+  amountCents: number;
+  method: ManualPaymentMethod;
+  notes: string | null;
+  now: Date;
+}
+
+export interface RecordedClubPaymentRecord {
+  id: string;
+  bookingId: string;
+  recordedByUserId: string;
+  provider: PaymentProvider;
+  method: ManualPaymentMethod;
+  amountCents: number;
+  status: PaymentStatus;
+  paidAt: Date;
+}
+
+export interface SettleBookingBalanceRepoResult {
+  booking: BookingWithContextRecord;
+  payment: RecordedClubPaymentRecord;
+}
+
 export interface BookingsRepository {
   createHoldBooking(data: CreateHoldBookingData): Promise<BookingWithContextRecord>;
   createManualBooking(data: CreateManualBookingData): Promise<BookingWithContextRecord>;
@@ -126,6 +153,9 @@ export interface BookingsRepository {
   updateOperationalStatus(
     data: UpdateBookingOperationalStatusData,
   ): Promise<BookingWithContextRecord | null>;
+  recordClubSettlement(
+    data: SettleBookingBalanceData,
+  ): Promise<SettleBookingBalanceRepoResult | null>;
   listVenueAgenda(
     venueId: string,
     windowStart: Date,
@@ -240,6 +270,12 @@ const CANCELLED_BUCKET_STATUSES: BookingStatus[] = [
 ];
 
 const BLOCKING_STATUSES: BookingStatus[] = [
+  BookingStatus.CONFIRMED,
+  BookingStatus.CHECKED_IN,
+  BookingStatus.COMPLETED,
+];
+
+const SETTLEABLE_STATUSES: BookingStatus[] = [
   BookingStatus.CONFIRMED,
   BookingStatus.CHECKED_IN,
   BookingStatus.COMPLETED,
@@ -502,6 +538,147 @@ export class PrismaBookingsRepository implements BookingsRepository {
       return mapBookingRow(updated);
     });
   }
+
+  async recordClubSettlement(
+    data: SettleBookingBalanceData,
+  ): Promise<SettleBookingBalanceRepoResult | null> {
+    return this.client.$transaction(async (tx) => {
+      const existing = await tx.booking.findUnique({
+        where: { id: data.bookingId },
+        select: {
+          id: true,
+          source: true,
+          status: true,
+          totalPriceCents: true,
+          paidOnlineCents: true,
+          paidAtClubCents: true,
+        },
+      });
+      if (!existing) return null;
+
+      if (existing.source === BookingSource.BLOCKED) {
+        throw AppError.badRequest(
+          'Blocked slots cannot receive payments',
+          undefined,
+          'booking_not_settleable',
+        );
+      }
+
+      if (!SETTLEABLE_STATUSES.includes(existing.status as BookingStatus)) {
+        throw AppError.conflict(
+          `Bookings with status ${existing.status} cannot be settled at club`,
+          { status: existing.status },
+          'booking_not_settleable',
+        );
+      }
+
+      const remaining =
+        existing.totalPriceCents - existing.paidOnlineCents - existing.paidAtClubCents;
+      if (remaining <= 0) {
+        throw AppError.conflict(
+          'Booking balance is already fully settled',
+          { remainingAtClubCents: 0 },
+          'booking_already_settled',
+        );
+      }
+
+      if (
+        existing.paidOnlineCents + existing.paidAtClubCents + data.amountCents >
+        existing.totalPriceCents
+      ) {
+        throw AppError.badRequest(
+          'Settlement amount exceeds remaining balance at club',
+          {
+            remainingAtClubCents: remaining,
+            requestedAmountCents: data.amountCents,
+          },
+          'settlement_exceeds_balance',
+        );
+      }
+
+      const updatedCount = await tx.booking.updateMany({
+        where: {
+          id: data.bookingId,
+          status: existing.status,
+          paidOnlineCents: existing.paidOnlineCents,
+          paidAtClubCents: existing.paidAtClubCents,
+        },
+        data: {
+          paidAtClubCents: { increment: data.amountCents },
+        },
+      });
+      if (updatedCount.count !== 1) {
+        throw AppError.conflict(
+          'Booking balance changed concurrently, please retry',
+          undefined,
+          'settlement_conflict',
+        );
+      }
+
+      const payment = await tx.payment.create({
+        data: {
+          bookingId: data.bookingId,
+          recordedByUserId: data.actorId,
+          provider: PaymentProvider.CLUB_MANUAL,
+          method: data.method,
+          amountCents: data.amountCents,
+          isRefund: false,
+          status: PaymentStatus.APPROVED,
+          paidAt: data.now,
+          ...(data.notes ? { rawPayload: { notes: data.notes } } : {}),
+        },
+      });
+
+      const nextPaidAtClubCents = existing.paidAtClubCents + data.amountCents;
+      const nextRemaining = Math.max(
+        0,
+        existing.totalPriceCents - existing.paidOnlineCents - nextPaidAtClubCents,
+      );
+
+      await tx.auditLog.create({
+        data: {
+          actorId: data.actorId,
+          organizationId: data.organizationId,
+          venueId: data.venueId,
+          entityType: 'Booking',
+          entityId: data.bookingId,
+          action: 'booking.balance_settled',
+          previousState: {
+            paidAtClubCents: existing.paidAtClubCents,
+            remainingAtClubCents: remaining,
+          },
+          newState: {
+            paidAtClubCents: nextPaidAtClubCents,
+            remainingAtClubCents: nextRemaining,
+            paymentId: payment.id,
+            method: data.method,
+            amountCents: data.amountCents,
+          },
+          reason: data.notes,
+        },
+      });
+
+      const updated = await tx.booking.findUnique({
+        where: { id: data.bookingId },
+        select: BOOKING_WITH_CONTEXT_SELECT,
+      });
+      if (!updated) return null;
+
+      return {
+        booking: mapBookingRow(updated),
+        payment: {
+          id: payment.id,
+          bookingId: payment.bookingId,
+          recordedByUserId: data.actorId,
+          provider: PaymentProvider.CLUB_MANUAL,
+          method: data.method,
+          amountCents: payment.amountCents,
+          status: PaymentStatus.APPROVED,
+          paidAt: data.now,
+        },
+      };
+    });
+  }
 }
 
 export interface InMemoryAuditLogRecord {
@@ -512,8 +689,8 @@ export interface InMemoryAuditLogRecord {
   entityType: string;
   entityId: string;
   action: string;
-  previousState: { status: BookingStatus };
-  newState: { status: BookingStatus };
+  previousState: Record<string, unknown>;
+  newState: Record<string, unknown>;
   reason: string | null;
   createdAt: Date;
 }
@@ -821,5 +998,115 @@ export class InMemoryBookingsRepository implements BookingsRepository {
     });
 
     return { ...updated };
+  }
+
+  async recordClubSettlement(
+    data: SettleBookingBalanceData,
+  ): Promise<SettleBookingBalanceRepoResult | null> {
+    const existing = this.bookings.get(data.bookingId);
+    if (!existing) return null;
+
+    if (existing.source === BookingSource.BLOCKED) {
+      throw AppError.badRequest(
+        'Blocked slots cannot receive payments',
+        undefined,
+        'booking_not_settleable',
+      );
+    }
+
+    if (!SETTLEABLE_STATUSES.includes(existing.status)) {
+      throw AppError.conflict(
+        `Bookings with status ${existing.status} cannot be settled at club`,
+        { status: existing.status },
+        'booking_not_settleable',
+      );
+    }
+
+    const remaining =
+      existing.totalPriceCents - existing.paidOnlineCents - existing.paidAtClubCents;
+    if (remaining <= 0) {
+      throw AppError.conflict(
+        'Booking balance is already fully settled',
+        { remainingAtClubCents: 0 },
+        'booking_already_settled',
+      );
+    }
+
+    if (
+      existing.paidOnlineCents + existing.paidAtClubCents + data.amountCents >
+      existing.totalPriceCents
+    ) {
+      throw AppError.badRequest(
+        'Settlement amount exceeds remaining balance at club',
+        {
+          remainingAtClubCents: remaining,
+          requestedAmountCents: data.amountCents,
+        },
+        'settlement_exceeds_balance',
+      );
+    }
+
+    const nextPaidAtClubCents = existing.paidAtClubCents + data.amountCents;
+    const nextRemaining = Math.max(
+      0,
+      existing.totalPriceCents - existing.paidOnlineCents - nextPaidAtClubCents,
+    );
+
+    const updated: BookingWithContextRecord = {
+      ...existing,
+      paidAtClubCents: nextPaidAtClubCents,
+      updatedAt: data.now,
+    };
+    this.bookings.set(data.bookingId, updated);
+
+    const paymentRecord: RecordedClubPaymentRecord = {
+      id: randomUUID(),
+      bookingId: data.bookingId,
+      recordedByUserId: data.actorId,
+      provider: PaymentProvider.CLUB_MANUAL,
+      method: data.method,
+      amountCents: data.amountCents,
+      status: PaymentStatus.APPROVED,
+      paidAt: data.now,
+    };
+
+    this.payments.push({
+      id: paymentRecord.id,
+      bookingId: paymentRecord.bookingId,
+      recordedByUserId: paymentRecord.recordedByUserId,
+      provider: paymentRecord.provider,
+      method: paymentRecord.method,
+      amountCents: paymentRecord.amountCents,
+      status: paymentRecord.status,
+      paidAt: paymentRecord.paidAt,
+    });
+
+    this.auditLogs.push({
+      id: randomUUID(),
+      actorId: data.actorId,
+      organizationId: data.organizationId,
+      venueId: data.venueId,
+      entityType: 'Booking',
+      entityId: data.bookingId,
+      action: 'booking.balance_settled',
+      previousState: {
+        paidAtClubCents: existing.paidAtClubCents,
+        remainingAtClubCents: remaining,
+      },
+      newState: {
+        paidAtClubCents: nextPaidAtClubCents,
+        remainingAtClubCents: nextRemaining,
+        paymentId: paymentRecord.id,
+        method: data.method,
+        amountCents: data.amountCents,
+      },
+      reason: data.notes,
+      createdAt: data.now,
+    });
+
+    return {
+      booking: { ...updated },
+      payment: paymentRecord,
+    };
   }
 }

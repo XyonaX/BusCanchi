@@ -4,6 +4,7 @@ import type {
   CreateBookingHoldInput,
   CreateManualBookingInput,
   ListMyBookingsQuery,
+  SettleBookingBalanceInput,
   UpdateBookingStatusInput,
   VenueAgendaQuery,
   VenueBookingIdParams,
@@ -27,6 +28,7 @@ export interface BookingsController {
   createManualBooking: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   releaseBlock: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   updateBookingStatus: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  settleBookingBalance: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 function requireUserId(req: Request): string {
@@ -129,6 +131,18 @@ export function createBookingsController(service: BookingsService): BookingsCont
           body,
         );
         sendData(res, result);
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    async settleBookingBalance(req, res, next) {
+      try {
+        const staffUserId = requireUserId(req);
+        const { venueId, bookingId } = getValidatedParams<VenueBookingIdParams>(req);
+        const body = getValidatedBody<SettleBookingBalanceInput>(req);
+        const result = await service.settleBookingBalance(venueId, bookingId, staffUserId, body);
+        sendData(res, result, 201);
       } catch (err) {
         next(err);
       }

@@ -237,6 +237,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
       options.availabilityCache ??
       (env.NODE_ENV === 'test' ? new InMemoryAvailabilityCache() : new RedisAvailabilityCache());
     const activeCacheInvalidator = options.cacheInvalidator ?? activeAvailabilityCache;
+    const activeKpisCache =
+      options.kpisCache ??
+      (env.NODE_ENV === 'test' ? new InMemoryKpisCache() : new RedisKpisCache());
     const activeRbacRepo = options.rbacRepo ?? new PrismaRbacRepository();
     const requireVenueRole = createRequireVenueRole(activeRbacRepo);
     const sharedOrganizationsRepo =
@@ -339,9 +342,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
 
     if (options.kpisService !== false) {
-      const activeKpisCache =
-        options.kpisCache ??
-        (env.NODE_ENV === 'test' ? new InMemoryKpisCache() : new RedisKpisCache());
       const activeKpisService =
         options.kpisService ?? new KpisService(new PrismaKpisRepository(), activeKpisCache);
       app.use('/v1/kpis', createKpisRouter(createKpisController(activeKpisService)));
@@ -411,6 +411,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           new LoggingBookingNotificationDispatcher(),
           () => new Date(),
           activeHoldExpirationScheduler,
+          activeKpisCache,
         );
       const bookingsController = createBookingsController(activeBookingsService);
       app.use('/v1/bookings', createBookingsRouter(bookingsController));
