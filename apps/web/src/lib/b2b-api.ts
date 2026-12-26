@@ -1,6 +1,8 @@
 import type {
+  AgendaBookingDto,
   CourtDto,
   CreateCourtInput,
+  CreateManualBookingInput,
   CreateOrganizationInput,
   CreatePricingRuleInput,
   CreateVenueInput,
@@ -10,8 +12,14 @@ import type {
   OrganizationDto,
   PricingRuleDto,
   PutOperatingHoursInput,
+  ReleaseBlockResultDto,
+  SettleBookingBalanceInput,
+  SettleBookingBalanceResultDto,
+  UpdateBookingStatusInput,
+  UpdateBookingStatusResultDto,
   UpdateCourtInput,
   UpdateVenueInput,
+  VenueAgendaDto,
   VenueDto,
   VenuePhotoDto,
 } from '@canchi/shared';
@@ -203,6 +211,63 @@ export const b2bApi = {
   deletePricingRule(ruleId: string): Promise<{ deleted: true; ruleId: string }> {
     return apiClient.delete<{ deleted: true; ruleId: string }>(
       `/pricing-rules/${encodeURIComponent(ruleId)}`,
+    );
+  },
+
+  getVenueAgenda(
+    venueId: string,
+    query: { date?: string; from?: string; to?: string; courtId?: string },
+    signal?: AbortSignal,
+  ): Promise<VenueAgendaDto> {
+    const params = new URLSearchParams();
+    if (query.date) {
+      params.set('date', query.date);
+    } else {
+      if (query.from) params.set('from', query.from);
+      if (query.to) params.set('to', query.to);
+    }
+    if (query.courtId) {
+      params.set('courtId', query.courtId);
+    }
+    const qs = params.toString();
+    return apiClient.get<VenueAgendaDto>(
+      `/venues/${encodeURIComponent(venueId)}/agenda${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  },
+
+  createManualBooking(venueId: string, input: CreateManualBookingInput): Promise<AgendaBookingDto> {
+    return apiClient.post<AgendaBookingDto>(
+      `/venues/${encodeURIComponent(venueId)}/bookings/manual`,
+      input,
+    );
+  },
+
+  releaseBlock(venueId: string, bookingId: string): Promise<ReleaseBlockResultDto> {
+    return apiClient.delete<ReleaseBlockResultDto>(
+      `/venues/${encodeURIComponent(venueId)}/bookings/${encodeURIComponent(bookingId)}/block`,
+    );
+  },
+
+  updateBookingStatus(
+    venueId: string,
+    bookingId: string,
+    input: UpdateBookingStatusInput,
+  ): Promise<UpdateBookingStatusResultDto> {
+    return apiClient.patch<UpdateBookingStatusResultDto>(
+      `/venues/${encodeURIComponent(venueId)}/bookings/${encodeURIComponent(bookingId)}/status`,
+      input,
+    );
+  },
+
+  settleBookingBalance(
+    venueId: string,
+    bookingId: string,
+    input: SettleBookingBalanceInput,
+  ): Promise<SettleBookingBalanceResultDto> {
+    return apiClient.post<SettleBookingBalanceResultDto>(
+      `/venues/${encodeURIComponent(venueId)}/bookings/${encodeURIComponent(bookingId)}/settle`,
+      input,
     );
   },
 };
