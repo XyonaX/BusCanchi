@@ -1,7 +1,11 @@
 'use client';
 
-import { PlatformRole, type PlatformRole as PlatformRoleType } from '@canchi/shared';
-import { ArrowLeft, Building2, ShieldAlert } from 'lucide-react';
+import {
+  PlatformRole,
+  type PlatformRole as PlatformRoleType,
+  type VenueRole as VenueRoleType,
+} from '@canchi/shared';
+import { ArrowLeft, Building2, CalendarDays, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
@@ -13,6 +17,7 @@ import { buildLoginUrl } from '@/lib/return-url';
 export interface RouteGuardProps {
   children: ReactNode;
   allowedPlatformRoles?: readonly PlatformRoleType[];
+  allowedVenueRoles?: readonly VenueRoleType[];
   requireVenueMembership?: boolean;
   /** Paths exempted from venue membership checks (e.g. onboarding a new club). */
   allowPaths?: readonly string[];
@@ -50,6 +55,7 @@ function isPathAllowed(pathname: string, allowPaths: readonly string[]): boolean
 export function RouteGuard({
   children,
   allowedPlatformRoles,
+  allowedVenueRoles,
   requireVenueMembership = false,
   allowPaths = [],
   allowOfflineCachedAccess = false,
@@ -92,7 +98,13 @@ export function RouteGuard({
     !isPathAllowed(pathname, allowPaths) &&
     venues.length === 0;
 
-  if (failsPlatformRole || failsVenueMembership) {
+  const failsVenueRole =
+    allowedVenueRoles !== undefined &&
+    allowedVenueRoles.length > 0 &&
+    !isPlatformAdmin &&
+    !venues.some((v) => allowedVenueRoles.includes(v.role));
+
+  if (failsPlatformRole || failsVenueMembership || failsVenueRole) {
     return (
       <div className="mx-auto flex min-h-[70vh] w-full max-w-xl items-center justify-center px-4 py-12">
         <Card className="w-full p-6 text-center sm:p-8">
@@ -110,7 +122,9 @@ export function RouteGuard({
           <p className="mt-2 text-sm text-text-secondary sm:text-base">
             {failsVenueMembership
               ? 'Esta sección es exclusiva para complejos deportivos registrados. Si administrás un club, podés dar de alta tu sede para empezar a gestionar turnos.'
-              : 'Tu cuenta no tiene permisos para acceder a esta sección de la plataforma.'}
+              : failsVenueRole
+                ? 'Esta sección es exclusiva para Dueños (OWNER) del complejo. Si necesitás permisos adicionales, contactá al propietario de la sede.'
+                : 'Tu cuenta no tiene permisos para acceder a esta sección de la plataforma.'}
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link
@@ -120,7 +134,16 @@ export function RouteGuard({
               <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Volver al inicio</span>
             </Link>
-            {failsVenueMembership && (
+            {failsVenueRole && (
+              <Link
+                href="/gestion/agenda"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-brand-primary px-5 text-sm font-semibold text-text-inverse transition-colors duration-150 hover:bg-brand-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+              >
+                <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Volver a la agenda</span>
+              </Link>
+            )}
+            {failsVenueMembership && !failsVenueRole && (
               <Link
                 href="/gestion/onboarding"
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-brand-primary px-5 text-sm font-semibold text-text-inverse transition-colors duration-150 hover:bg-brand-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
