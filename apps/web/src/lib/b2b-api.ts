@@ -7,6 +7,7 @@ import type {
   CreatePricingRuleInput,
   CreateVenueInput,
   DeleteCourtResultDto,
+  InviteVenueMemberInput,
   MyVenueDto,
   OperatingHourDto,
   OrganizationDto,
@@ -19,8 +20,10 @@ import type {
   UpdateBookingStatusResultDto,
   UpdateCourtInput,
   UpdateVenueInput,
+  UpdateVenueMemberRoleInput,
   VenueAgendaDto,
   VenueDto,
+  VenueMemberDto,
   VenuePhotoDto,
 } from '@canchi/shared';
 import {
@@ -268,6 +271,33 @@ export const b2bApi = {
     return apiClient.post<SettleBookingBalanceResultDto>(
       `/venues/${encodeURIComponent(venueId)}/bookings/${encodeURIComponent(bookingId)}/settle`,
       input,
+    );
+  },
+
+  listVenueMembers(venueId: string, signal?: AbortSignal): Promise<VenueMemberDto[]> {
+    return apiClient.get<VenueMemberDto[]>(`/venues/${encodeURIComponent(venueId)}/members`, {
+      signal,
+    });
+  },
+
+  inviteVenueMember(venueId: string, input: InviteVenueMemberInput): Promise<VenueMemberDto> {
+    return apiClient.post<VenueMemberDto>(`/venues/${encodeURIComponent(venueId)}/members`, input);
+  },
+
+  updateVenueMemberRole(
+    venueId: string,
+    memberId: string,
+    input: UpdateVenueMemberRoleInput,
+  ): Promise<VenueMemberDto> {
+    return apiClient.patch<VenueMemberDto>(
+      `/venues/${encodeURIComponent(venueId)}/members/${encodeURIComponent(memberId)}`,
+      input,
+    );
+  },
+
+  removeVenueMember(venueId: string, memberId: string): Promise<{ id: string; removed: true }> {
+    return apiClient.delete<{ id: string; removed: true }>(
+      `/venues/${encodeURIComponent(venueId)}/members/${encodeURIComponent(memberId)}`,
     );
   },
 };
