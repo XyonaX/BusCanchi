@@ -1,6 +1,7 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
+import { PwaProvider } from '@/components/pwa/pwa-provider';
 import { AuthProvider } from '@/lib/auth-context';
 import '../styles/globals.css';
 
@@ -18,20 +19,50 @@ const inter = Inter({
   display: 'swap',
 });
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#047857' },
+    { media: '(prefers-color-scheme: dark)', color: '#071A14' },
+  ],
+};
+
 export const metadata: Metadata = {
+  applicationName: 'Canchi',
+  manifest: '/manifest.webmanifest',
   title: {
     default: 'Canchi — Reservá canchas de pádel y fútbol en Argentina',
     template: '%s | Canchi',
   },
   description:
     'Buscá disponibilidad real de canchas de pádel y fútbol cerca tuyo, reservá con seña online y gestioná tu complejo deportivo.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Canchi',
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  icons: {
+    icon: [
+      { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="es-AR" className={`${plusJakartaSans.variable} ${inter.variable}`}>
       <body className="bg-surface-canvas font-sans text-text-primary antialiased">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          {children}
+          <PwaProvider />
+        </AuthProvider>
       </body>
     </html>
   );
