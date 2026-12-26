@@ -2,8 +2,11 @@
 
 import {
   AvailabilitySlotStatus,
+  BookingSource,
+  BookingStatus,
   SportType,
   SurfaceType,
+  type BookingSummaryDto,
   type PublicVenueDetailDto,
   type VenueAvailabilityDto,
 } from '@canchi/shared';
@@ -15,7 +18,16 @@ import {
   VenueAvailabilityGrid,
   type SelectedSlotSummary,
 } from '@/components/venue/venue-availability-grid';
+import { VenueDetailView } from '@/components/venue/venue-detail-view';
 import { VenueShareButton } from '@/components/venue/venue-share-button';
+import { AuthProvider } from '@/lib/auth-context';
+
+const pushMock = vi.fn();
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+  usePathname: () => '/canchas/palermo-padel-club',
+}));
 
 const SAMPLE_VENUE: PublicVenueDetailDto = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -115,7 +127,9 @@ function buildMockAvailability(date: string): VenueAvailabilityDto {
 }
 
 afterEach(() => {
+  pushMock.mockReset();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('VenueShareButton (FE-013)', () => {
@@ -188,5 +202,124 @@ describe('VenueAvailabilityGrid (FE-014)', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
     expect(String(fetchMock.mock.calls[1]?.[0])).toContain('sport=PADEL');
+  });
+});
+
+describe('VenueDetailView deposit/balance calculation and booking hold (FE-033)', () => {
+  it('shows exact total/deposit/balance, sends payFull toggle to POST /bookings/hold, and handles 409 conflicts', async () => {
+    let availabilityCalls = 0;
+    let lastHoldBody: Record<string, unknown> | null = null;
+    let holdShouldConflict = false;
+
+    const holdResponseBooking: BookingSummaryDto = {
+      id: 'bk-hold-1',
+      code: 'CNH-HOLD1',
+      courtId: 'court-padel-1',
+      courtName: 'Cancha Pádel 1',
+      sport: SportType.PADEL,
+      venueId: SAMPLE_VENUE.id,
+      venueName: SAMPLE_VENUE.name,
+      venueSlug: SAMPLE_VENUE.slug,
+      venueAddress: SAMPLE_VENUE.address,
+      startsAt: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+      endsAt: new Date(Date.now() + 25 * 3_600_000).toISOString(),
+      source: BookingSource.ONLINE,
+      status: BookingStatus.PENDING_PAYMENT,
+      payFullOnline: true,
+      totalPriceCents: 2_800_000,
+      depositAmountCents: 840_000,
+      paidOnlineCents: 0,
+      paidAtClubCents: 0,
+      remainingAtClubCents: 0,
+      expiresAt: new Date(Date.now() + 720_000).toISOString(),
+      cancelledAt: null,
+      cancelReason: null,
+      qrPayload: 'canchi:booking:CNH-HOLD1',
+      createdAt: new Date().toISOString(),
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/availability')) {
+          availabilityCalls += 1;
+          const parsed = new URL(url, 'http://localhost:3000');
+          const date = parsed.searchParams.get('date') ?? '2026-12-27';
+          return new Response(JSON.stringify({ data: buildMockAvailability(date) }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/bookings/hold')) {
+          lastHoldBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          if (holdShouldConflict) {
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: 'booking_slot_conflict',
+                  message: 'The selected court time slot overlaps with an active booking',
+                },
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(JSON.stringify({ data: holdResponseBooking }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(null, { status: 404 });
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(
+      <AuthProvider
+        initialUser={{
+          id: 'user-1',
+          email: 'jugador@canchi.test',
+          fullName: 'Jugador Test',
+          phone: null,
+          platformRole: 'PLAYER',
+          emailVerified: true,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        }}
+        skipInitialHydration
+      >
+        <VenueDetailView venue={SAMPLE_VENUE} />
+      </AuthProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /disponible/i }));
+
+    // Verify exact ARS breakdown: total $ 28.000, seña 30% $ 8.400, saldo en sede $ 19.600
+    expect(screen.getAllByText(/28\.000/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/8\.400/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/19\.600/).length).toBeGreaterThanOrEqual(1);
+
+    // Switch to Total (100%) and confirm hold redirects to /checkout/<bookingId>
+    await user.click(screen.getByRole('button', { name: /total \(100%\)/i }));
+    await user.click(screen.getByRole('button', { name: /reservar turno/i }));
+
+    await waitFor(() => {
+      expect(lastHoldBody).toMatchObject({
+        courtId: 'court-padel-1',
+        payFull: true,
+      });
+      expect(pushMock).toHaveBeenCalledWith('/checkout/bk-hold-1');
+    });
+
+    // Now simulate 409 conflict: clears selection, displays alert, and re-fetches availability
+    holdShouldConflict = true;
+    const callsBeforeConflict = availabilityCalls;
+    await user.click(screen.getByRole('button', { name: /reservar turno/i }));
+
+    expect(
+      await screen.findByText(/ese turno acaba de ser reservado por otra persona/i),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(availabilityCalls).toBeGreaterThan(callsBeforeConflict);
+    });
   });
 });
