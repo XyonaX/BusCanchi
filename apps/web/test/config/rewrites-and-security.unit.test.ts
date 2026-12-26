@@ -99,6 +99,14 @@ describe('OWASP Secure HTTP Headers & Next.js config contract (unit)', () => {
     expect(headerMap['Content-Security-Policy']).toContain("default-src 'self'");
     expect(headerMap['Content-Security-Policy']).toContain("frame-ancestors 'none'");
     expect(headerMap['Content-Security-Policy']).toContain("object-src 'none'");
+    expect(headerMap['Content-Security-Policy']).toContain("worker-src 'self'");
+    expect(headerMap['Content-Security-Policy']).toContain("manifest-src 'self'");
+
+    const swRule = prodHeaders.find((r) => r.source === '/sw.js');
+    expect(swRule).toBeDefined();
+    const swHeaderMap = Object.fromEntries(swRule!.headers.map((h) => [h.key, h.value]));
+    expect(swHeaderMap['Cache-Control']).toBe('no-cache, no-store, must-revalidate');
+    expect(swHeaderMap['Service-Worker-Allowed']).toBe('/');
 
     const devHeaders = buildSecurityHeaders({ isProduction: false });
     const devMap = Object.fromEntries(devHeaders[0]!.headers.map((h) => [h.key, h.value]));

@@ -29,6 +29,8 @@ export function buildContentSecurityPolicy(options: BuildSecurityHeadersOptions)
     "style-src 'self' 'unsafe-inline'",
     `script-src 'self' 'unsafe-inline'${scriptEval}`,
     `connect-src 'self'${devSockets}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
   ];
 
   return directives.join('; ');
@@ -76,6 +78,19 @@ export function buildSecurityHeaders(
     {
       source: '/:path*',
       headers,
+    },
+    {
+      source: '/sw.js',
+      headers: [
+        {
+          key: 'Cache-Control',
+          value: 'no-cache, no-store, must-revalidate',
+        },
+        {
+          key: 'Service-Worker-Allowed',
+          value: '/',
+        },
+      ],
     },
   ];
 }

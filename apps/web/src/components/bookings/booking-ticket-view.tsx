@@ -9,11 +9,13 @@ import {
   MapPin,
   MessageCircle,
   RefreshCw,
+  WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { SPORT_LABELS } from '@/components/search/search-demo-data';
 import { Button, Skeleton } from '@/components/ui';
+import { useOptionalAuth } from '@/lib/auth-context';
 import {
   buildClubWhatsappUrl,
   downloadBookingReceiptPdf,
@@ -21,6 +23,13 @@ import {
   formatBookingTimeRange,
   getMyBookingById,
 } from '@/lib/bookings-api';
+import {
+  getOfflineBookingById,
+  isEligibleForOfflineCache,
+  isOfflineNetworkFailure,
+  removeOfflineBooking,
+  saveOfflineBooking,
+} from '@/lib/offline-bookings-cache';
 import { BookingQrCode } from './booking-qr-code';
 import { BookingStatusBadge } from './booking-status-badge';
 import { CancelBookingModal } from './cancel-booking-modal';
@@ -36,8 +45,11 @@ const PDF_ELIGIBLE_STATUSES = new Set<BookingStatus>([
 ]);
 
 export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const [booking, setBooking] = useState<BookingSummaryDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -48,21 +60,42 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
     async (signal: AbortSignal) => {
       setIsLoading(true);
       setErrorMessage(null);
+      setIsOfflineMode(false);
       try {
         const data = await getMyBookingById(bookingId, signal);
         if (!signal.aborted) {
           setBooking(data);
           setIsLoading(false);
+          if (isEligibleForOfflineCache(data)) {
+            void saveOfflineBooking(data, userId);
+          } else {
+            void removeOfflineBooking(data.id);
+          }
         }
       } catch (err) {
         if (signal.aborted) return;
+        if (isOfflineNetworkFailure(err)) {
+          const cached = await getOfflineBookingById(bookingId);
+          if (signal.aborted) return;
+          if (cached) {
+            setBooking(cached);
+            setIsOfflineMode(true);
+            setIsLoading(false);
+            return;
+          }
+          setErrorMessage(
+            'Sin conexión y no encontramos este pase guardado en tu dispositivo. Volvé a intentarlo cuando recuperes señal.',
+          );
+          setIsLoading(false);
+          return;
+        }
         setErrorMessage(
           err instanceof Error ? err.message : 'No pudimos cargar el comprobante de tu reserva.',
         );
         setIsLoading(false);
       }
     },
-    [bookingId],
+    [bookingId, userId],
   );
 
   useEffect(() => {
@@ -143,6 +176,29 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
           </div>
 
           <div className="flex flex-col gap-6 p-6">
+            {isOfflineMode && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warning-border bg-status-warning-bg px-4 py-3 text-sm text-status-warning-text"
+              >
+                <div className="flex items-start gap-2">
+                  <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    <strong>Modo sin conexión</strong> — Pase QR disponible offline.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  className="min-h-11"
+                >
+                  Reintentar
+                </Button>
+              </div>
+            )}
+
             <div className="flex flex-col items-center gap-6 md:flex-row md:items-start md:justify-between">
               <div className="w-full space-y-3">
                 <BookingStatusBadge status={booking.status} />
@@ -237,7 +293,7 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
                     <Button
                       type="button"
                       fullWidth
-                      disabled={!pdfEligible}
+                      disabled={!pdfEligible || isOfflineMode}
                       isLoading={isDownloadingPdf}
                       leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
                       onClick={() => void handleDownloadPdf()}
@@ -262,13 +318,19 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
                     )}
                   </div>
 
-                  {!pdfEligible && (
+                  {isOfflineMode && (
+                    <p className="text-center text-xs text-text-secondary">
+                      La descarga de PDF y la cancelación requieren conexión a internet.
+                    </p>
+                  )}
+
+                  {!isOfflineMode && !pdfEligible && (
                     <p className="text-center text-xs text-text-secondary">
                       El comprobante PDF estará disponible una vez confirmada la reserva.
                     </p>
                   )}
 
-                  {cancellable && (
+                  {!isOfflineMode && cancellable && (
                     <div className="flex justify-center pt-1">
                       <Button
                         type="button"
@@ -290,6 +352,7 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
             open={cancelOpen}
             onClose={() => setCancelOpen(false)}
             onCancelled={(result) => {
+              void removeOfflineBooking(result.booking.id);
               setBooking(result.booking);
               setCancelOpen(false);
             }}
