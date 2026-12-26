@@ -15,7 +15,7 @@ export default async function BookingTicketPage({ params }: BookingTicketPagePro
   const { id } = await params;
 
   return (
-    <RouteGuard>
+    <RouteGuard allowOfflineCachedAccess>
       <BookingTicketView bookingId={id} />
     </RouteGuard>
   );

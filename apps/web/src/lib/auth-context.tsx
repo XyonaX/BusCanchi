@@ -28,6 +28,8 @@ import {
   setAccessToken,
   setOnUnauthorized,
 } from './api-client';
+import { clearOfflineBookingsCache, getOfflineCacheMeta } from './offline-bookings-cache';
+import { notifyServiceWorkerClearUserCaches } from './pwa';
 
 export type AuthStatus = 'hydrating' | 'authenticated' | 'unauthenticated';
 
@@ -148,7 +150,13 @@ export function AuthProvider({
   }, [clearSessionState]);
 
   useEffect(() => {
-    setOnUnauthorized(clearSessionState);
+    setOnUnauthorized(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        void clearOfflineBookingsCache();
+        notifyServiceWorkerClearUserCaches();
+      }
+      clearSessionState();
+    });
     return () => {
       setOnUnauthorized(null);
     };
@@ -205,6 +213,11 @@ export function AuthProvider({
 
   const login = useCallback(async (input: LoginInput): Promise<AuthSessionDto> => {
     const session = await authApi.login(input);
+    const previousOwnerId = getOfflineCacheMeta().ownerUserId;
+    if (previousOwnerId && previousOwnerId !== session.user.id) {
+      void clearOfflineBookingsCache();
+      notifyServiceWorkerClearUserCaches();
+    }
     setAccessToken(session.accessToken);
     const memberships = await loadMyVenueMemberships();
     setUser(session.user);
@@ -224,6 +237,8 @@ export function AuthProvider({
     try {
       await authApi.logout();
     } finally {
+      void clearOfflineBookingsCache();
+      notifyServiceWorkerClearUserCaches();
       clearSessionState();
     }
   }, [clearSessionState]);

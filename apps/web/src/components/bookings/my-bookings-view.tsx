@@ -15,13 +15,21 @@ import {
   MapPin,
   QrCode,
   RefreshCw,
+  WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { SPORT_LABELS } from '@/components/search/search-demo-data';
 import { Button, Skeleton } from '@/components/ui';
+import { useOptionalAuth } from '@/lib/auth-context';
 import { formatBookingDateLabel, formatBookingTimeRange, listMyBookings } from '@/lib/bookings-api';
 import { cn } from '@/lib/cn';
+import {
+  getOfflineBookings,
+  isOfflineNetworkFailure,
+  removeOfflineBooking,
+  saveOfflineBookings,
+} from '@/lib/offline-bookings-cache';
 import { BookingStatusBadge } from './booking-status-badge';
 import { CancelBookingModal } from './cancel-booking-modal';
 
@@ -38,11 +46,14 @@ function canCancelBooking(booking: BookingSummaryDto): boolean {
 }
 
 export function MyBookingsView() {
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const [bucket, setBucket] = useState<BookingBucketValue>(BookingBucket.UPCOMING);
   const [page, setPage] = useState(1);
   const [bookings, setBookings] = useState<BookingSummaryDto[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [bookingToCancel, setBookingToCancel] = useState<BookingSummaryDto | null>(null);
@@ -51,22 +62,42 @@ export function MyBookingsView() {
     async (signal: AbortSignal) => {
       setIsLoading(true);
       setErrorMessage(null);
+      setIsOfflineMode(false);
       try {
         const res = await listMyBookings(bucket, page, 10, signal);
         if (!signal.aborted) {
           setBookings(res.data);
           setTotalPages(Math.max(1, res.meta.totalPages));
           setIsLoading(false);
+          void saveOfflineBookings(res.data, userId);
         }
       } catch (err) {
         if (signal.aborted) return;
+        if (isOfflineNetworkFailure(err)) {
+          const cached = await getOfflineBookings();
+          if (signal.aborted) return;
+          const filtered =
+            bucket === BookingBucket.CANCELLED
+              ? []
+              : bucket === BookingBucket.PAST
+                ? cached.filter(
+                    (b) =>
+                      b.status === BookingStatus.COMPLETED || Date.parse(b.endsAt) <= Date.now(),
+                  )
+                : cached.filter((b) => Date.parse(b.endsAt) > Date.now());
+          setBookings(filtered.length > 0 || bucket !== BookingBucket.UPCOMING ? filtered : cached);
+          setTotalPages(1);
+          setIsOfflineMode(true);
+          setIsLoading(false);
+          return;
+        }
         setErrorMessage(
           err instanceof Error ? err.message : 'No pudimos cargar tus reservas. Intentá de nuevo.',
         );
         setIsLoading(false);
       }
     },
-    [bucket, page],
+    [bucket, page, userId],
   );
 
   useEffect(() => {
@@ -126,6 +157,31 @@ export function MyBookingsView() {
           );
         })}
       </div>
+
+      {/* Offline Banner */}
+      {isOfflineMode && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning-border bg-status-warning-bg px-4 py-3 text-sm text-status-warning-text"
+        >
+          <div className="flex items-start gap-2.5">
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong>Modo sin conexión</strong> — Mostrando tus reservas confirmadas guardadas en
+              este dispositivo.
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="min-h-11"
+          >
+            Reintentar
+          </Button>
+        </div>
+      )}
 
       {/* Content */}
       {isLoading ? (
@@ -238,7 +294,7 @@ export function MyBookingsView() {
 
                 {/* Actions */}
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-                  {canCancelBooking(booking) && (
+                  {!isOfflineMode && canCancelBooking(booking) && (
                     <Button
                       type="button"
                       variant="secondary"
@@ -297,7 +353,8 @@ export function MyBookingsView() {
         booking={bookingToCancel}
         open={bookingToCancel !== null}
         onClose={() => setBookingToCancel(null)}
-        onCancelled={() => {
+        onCancelled={(result) => {
+          void removeOfflineBooking(result.booking.id);
           setBookingToCancel(null);
           setReloadNonce((n) => n + 1);
         }}

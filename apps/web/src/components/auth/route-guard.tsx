@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 import { Badge, Card, Skeleton } from '@/components/ui';
 import { useAuth } from '@/lib/auth-context';
+import { hasOfflineCachedBookings } from '@/lib/offline-bookings-cache';
 import { buildLoginUrl } from '@/lib/return-url';
 
 export interface RouteGuardProps {
@@ -15,6 +16,8 @@ export interface RouteGuardProps {
   requireVenueMembership?: boolean;
   /** Paths exempted from venue membership checks (e.g. onboarding a new club). */
   allowPaths?: readonly string[];
+  /** Allows rendering cached booking passes offline when unauthenticated due to no network. */
+  allowOfflineCachedAccess?: boolean;
 }
 
 function GuardLoadingSkeleton() {
@@ -49,16 +52,28 @@ export function RouteGuard({
   allowedPlatformRoles,
   requireVenueMembership = false,
   allowPaths = [],
+  allowOfflineCachedAccess = false,
 }: RouteGuardProps) {
   const router = useRouter();
   const pathname = usePathname() ?? '/';
   const { user, status, venues } = useAuth();
 
+  const canUseOfflinePass =
+    allowOfflineCachedAccess &&
+    status === 'unauthenticated' &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false &&
+    hasOfflineCachedBookings();
+
   useEffect(() => {
-    if (status !== 'unauthenticated') return;
+    if (status !== 'unauthenticated' || canUseOfflinePass) return;
     const search = typeof window !== 'undefined' ? window.location.search : '';
     router.replace(buildLoginUrl(`${pathname}${search}`));
-  }, [status, pathname, router]);
+  }, [status, canUseOfflinePass, pathname, router]);
+
+  if (canUseOfflinePass) {
+    return <>{children}</>;
+  }
 
   if (status === 'hydrating' || status === 'unauthenticated' || !user) {
     return <GuardLoadingSkeleton />;

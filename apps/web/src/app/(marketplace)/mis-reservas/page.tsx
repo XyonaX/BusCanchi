@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function MyBookingsPage() {
   return (
-    <RouteGuard>
+    <RouteGuard allowOfflineCachedAccess>
       <MyBookingsView />
     </RouteGuard>
   );
