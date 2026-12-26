@@ -227,7 +227,6 @@ jobs:
           --health-retries 5
 
     env:
-      NODE_ENV: development
       COOKIE_SECURE: 'false'
       API_PORT: '4000'
       WEB_URL: http://127.0.0.1:3000
@@ -274,7 +273,7 @@ jobs:
 
       - name: Run full-stack E2E tests
         run: |
-          node apps/api/dist/server.js > /tmp/canchi-api-e2e.log 2>&1 &
+          NODE_ENV=development node apps/api/dist/server.js > /tmp/canchi-api-e2e.log 2>&1 &
           API_PID=$!
           trap 'kill $API_PID 2>/dev/null || true' EXIT
 
@@ -291,7 +290,11 @@ jobs:
             sleep 1
           done
 
-          pnpm test:e2e
+          if ! pnpm test:e2e; then
+            echo "--- API E2E server log ---"
+            cat /tmp/canchi-api-e2e.log || true
+            exit 1
+          fi
 
       - name: Upload Playwright report on failure
         if: failure()
