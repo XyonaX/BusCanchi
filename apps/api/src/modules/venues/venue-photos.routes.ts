@@ -17,6 +17,14 @@ export function createVenuePhotosRouter(
 ): Router {
   const router = Router();
 
+  router.get(
+    '/:venueId/photos',
+    requireAuth,
+    validateParams(venueIdParamsSchema),
+    requireVenueRole('venueId', VenueRole.OWNER, VenueRole.MANAGER, VenueRole.RECEPTIONIST),
+    controller.list,
+  );
+
   router.post(
     '/:venueId/photos',
     requireAuth,
