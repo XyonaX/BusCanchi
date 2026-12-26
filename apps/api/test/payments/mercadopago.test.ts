@@ -163,6 +163,11 @@ describe('PaymentsService — Marketplace Split de Pagos (BE-027)', () => {
     expect(result.currency).toBe('ARS');
     expect(gateway.preferences[0]?.sellerAccessToken).toBe('APP_USR-club-seller-token');
     expect(gateway.preferences[0]?.marketplaceFeeCents).toBe(48000);
+    expect(gateway.preferences[0]?.backUrls).toEqual({
+      success: `https://canchi.com.ar/reservas/retorno?result=success&bookingId=${bookingId}`,
+      pending: `https://canchi.com.ar/reservas/retorno?result=pending&bookingId=${bookingId}`,
+      failure: `https://canchi.com.ar/reservas/retorno?result=failure&bookingId=${bookingId}`,
+    });
   });
 
   it('falls back to platform mode with zero marketplace fee when seller has no OAuth token', async () => {

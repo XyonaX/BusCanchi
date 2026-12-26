@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { isValidIsoCalendarDate, type PublicVenueCourtDto } from './availability';
-import { BookingStatus, type BookingSource, type SportType } from './enums';
+import {
+  BookingStatus,
+  type BookingSource,
+  type PaymentProvider,
+  type PaymentStatus,
+  type SportType,
+} from './enums';
 import { paginationQuerySchema } from './pagination';
 
 export const BOOKING_HOLD_TTL_SECONDS = 720; // 12 minutes
@@ -302,4 +308,31 @@ export interface UpdateBookingStatusResultDto {
   booking: AgendaBookingDto;
   previousStatus: BookingStatus;
   refundEligible: boolean;
+}
+
+export const settleBookingBalanceSchema = z.object({
+  amountCents: z
+    .number()
+    .int('amountCents must be an integer in cents')
+    .positive('amountCents must be greater than zero')
+    .max(50_000_000, 'amountCents exceeds maximum allowed amount'),
+  method: z.nativeEnum(ManualPaymentMethod),
+  notes: z.string().trim().max(300, 'notes must not exceed 300 characters').optional(),
+});
+export type SettleBookingBalanceInput = z.output<typeof settleBookingBalanceSchema>;
+
+export interface RecordedClubPaymentDto {
+  id: string;
+  bookingId: string;
+  recordedByUserId: string;
+  provider: PaymentProvider;
+  method: ManualPaymentMethod;
+  amountCents: number;
+  status: PaymentStatus;
+  paidAt: string;
+}
+
+export interface SettleBookingBalanceResultDto {
+  booking: AgendaBookingDto;
+  payment: RecordedClubPaymentDto;
 }

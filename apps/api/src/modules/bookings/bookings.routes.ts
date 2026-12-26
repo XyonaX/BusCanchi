@@ -4,6 +4,7 @@ import {
   createBookingHoldSchema,
   createManualBookingSchema,
   listMyBookingsQuerySchema,
+  settleBookingBalanceSchema,
   updateBookingStatusSchema,
   venueAgendaQuerySchema,
   venueBookingIdParamsSchema,
@@ -71,6 +72,14 @@ export function createVenueAgendaRouter(
     requireVenueRole('venueId', VenueRole.OWNER, VenueRole.MANAGER, VenueRole.RECEPTIONIST),
     validateBody(updateBookingStatusSchema),
     controller.updateBookingStatus,
+  );
+  router.post(
+    '/:venueId/bookings/:bookingId/settle',
+    requireAuth,
+    validateParams(venueBookingIdParamsSchema),
+    requireVenueRole('venueId', VenueRole.OWNER, VenueRole.MANAGER, VenueRole.RECEPTIONIST),
+    validateBody(settleBookingBalanceSchema),
+    controller.settleBookingBalance,
   );
 
   return router;

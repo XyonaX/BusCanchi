@@ -15,6 +15,8 @@ import {
   type CreateManualBookingInput,
   type ListMyBookingsQuery,
   type ReleaseBlockResultDto,
+  type SettleBookingBalanceInput,
+  type SettleBookingBalanceResultDto,
   type UpdateBookingStatusInput,
   type UpdateBookingStatusResultDto,
   type VenueAgendaDto,
@@ -31,6 +33,7 @@ import {
   type HoldExpirationScheduler,
 } from '../../queues/hold-expiration.queue';
 import type { CourtsRepository } from '../courts/courts.repository';
+import { NoopKpisCacheInvalidator, type KpisCacheInvalidator } from '../kpis/kpis.cache';
 import type { PriceQuoteService } from '../pricing/price-quote.service';
 import type { VenuesRepository } from '../venues/venues.repository';
 import type { BookingNotificationDispatcher } from './booking-notification.dispatcher';
@@ -48,6 +51,12 @@ const ALLOWED_OPERATIONAL_TRANSITIONS: Partial<Record<BookingStatus, readonly Bo
   ],
   [BookingStatus.PENDING_PAYMENT]: [BookingStatus.CANCELLED],
 };
+
+const SETTLEABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  BookingStatus.CONFIRMED,
+  BookingStatus.CHECKED_IN,
+  BookingStatus.COMPLETED,
+];
 
 function generateBookingCode(): string {
   return `CNH-${randomBytes(4).toString('hex').toUpperCase()}`;
@@ -110,6 +119,7 @@ export class BookingsService {
   private readonly notificationDispatcher: BookingNotificationDispatcher;
   private readonly nowProvider: () => Date;
   private readonly holdExpirationScheduler: HoldExpirationScheduler;
+  private readonly kpisCacheInvalidator: KpisCacheInvalidator;
 
   constructor(
     bookingsRepo: BookingsRepository,
@@ -121,6 +131,7 @@ export class BookingsService {
     notificationDispatcher: BookingNotificationDispatcher,
     nowProvider: () => Date = () => new Date(),
     holdExpirationScheduler: HoldExpirationScheduler = new NoopHoldExpirationScheduler(),
+    kpisCacheInvalidator: KpisCacheInvalidator = new NoopKpisCacheInvalidator(),
   ) {
     this.bookingsRepo = bookingsRepo;
     this.courtsRepo = courtsRepo;
@@ -131,6 +142,7 @@ export class BookingsService {
     this.notificationDispatcher = notificationDispatcher;
     this.nowProvider = nowProvider;
     this.holdExpirationScheduler = holdExpirationScheduler;
+    this.kpisCacheInvalidator = kpisCacheInvalidator;
   }
 
   private async invalidateDatesForRange(
@@ -299,6 +311,7 @@ export class BookingsService {
 
     await this.slotLock.forceRelease(booking.courtId, booking.startsAt);
     await this.invalidateDatesForRange(booking.venue.id, booking.startsAt, booking.endsAt);
+    await this.kpisCacheInvalidator.invalidateVenue(booking.venue.id);
 
     await this.notificationDispatcher.notifyClubBookingCancelled({
       bookingId: updated.id,
@@ -419,6 +432,7 @@ export class BookingsService {
       });
 
       await this.invalidateDatesForRange(venueId, startsAt, endsAt);
+      await this.kpisCacheInvalidator.invalidateVenue(venueId);
       return toAgendaBookingDto(created);
     } catch (err) {
       await this.slotLock.release(court.id, startsAt, lockToken);
@@ -511,6 +525,8 @@ export class BookingsService {
 
     const refundEligible = input.status === BookingStatus.CANCELLED && updated.paidOnlineCents > 0;
 
+    await this.kpisCacheInvalidator.invalidateVenue(venueId);
+
     if (input.status === BookingStatus.CANCELLED) {
       await this.slotLock.forceRelease(booking.courtId, booking.startsAt);
       await this.invalidateDatesForRange(venueId, booking.startsAt, booking.endsAt);
@@ -532,6 +548,87 @@ export class BookingsService {
       booking: toAgendaBookingDto(updated),
       previousStatus,
       refundEligible,
+    };
+  }
+
+  async settleBookingBalance(
+    venueId: string,
+    bookingId: string,
+    staffUserId: string,
+    input: SettleBookingBalanceInput,
+  ): Promise<SettleBookingBalanceResultDto> {
+    const booking = await this.bookingsRepo.findById(bookingId);
+    if (!booking || booking.venue.id !== venueId) {
+      throw AppError.notFound('Booking not found in this venue', 'booking_not_found');
+    }
+
+    if (booking.source === BookingSource.BLOCKED) {
+      throw AppError.badRequest(
+        'Blocked slots cannot receive payments',
+        undefined,
+        'booking_not_settleable',
+      );
+    }
+
+    if (!SETTLEABLE_BOOKING_STATUSES.includes(booking.status)) {
+      throw AppError.conflict(
+        `Bookings with status ${booking.status} cannot be settled at club`,
+        { status: booking.status },
+        'booking_not_settleable',
+      );
+    }
+
+    const remaining = booking.totalPriceCents - booking.paidOnlineCents - booking.paidAtClubCents;
+    if (remaining <= 0) {
+      throw AppError.conflict(
+        'Booking balance is already fully settled',
+        { remainingAtClubCents: 0 },
+        'booking_already_settled',
+      );
+    }
+
+    if (
+      booking.paidOnlineCents + booking.paidAtClubCents + input.amountCents >
+      booking.totalPriceCents
+    ) {
+      throw AppError.badRequest(
+        'Settlement amount exceeds remaining balance at club',
+        {
+          remainingAtClubCents: remaining,
+          requestedAmountCents: input.amountCents,
+        },
+        'settlement_exceeds_balance',
+      );
+    }
+
+    const now = this.nowProvider();
+    const notes = input.notes?.trim() || null;
+    const venue = await this.venuesRepo.findById(venueId);
+    const organizationId = venue?.organizationId ?? venueId;
+
+    const result = await this.bookingsRepo.recordClubSettlement({
+      bookingId: booking.id,
+      venueId,
+      organizationId,
+      actorId: staffUserId,
+      amountCents: input.amountCents,
+      method: input.method,
+      notes,
+      now,
+    });
+
+    if (!result) {
+      throw AppError.notFound('Booking not found in this venue', 'booking_not_found');
+    }
+
+    await this.kpisCacheInvalidator.invalidateVenue(venueId);
+
+    return {
+      booking: toAgendaBookingDto(result.booking),
+      payment: {
+        ...result.payment,
+        paidAt: result.payment.paidAt.toISOString(),
+      },
     };
   }
 }

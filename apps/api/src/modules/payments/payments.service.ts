@@ -124,9 +124,9 @@ export class PaymentsService {
       expiresAt,
       notificationUrl: `${apiBase}/v1/webhooks/mercadopago`,
       backUrls: {
-        success: `${webBase}/mis-reservas/${booking.id}/ticket?payment=approved`,
-        pending: `${webBase}/reservas/${booking.id}/checkout?payment=pending`,
-        failure: `${webBase}/reservas/${booking.id}/checkout?payment=failure`,
+        success: `${webBase}/reservas/retorno?result=success&bookingId=${booking.id}`,
+        pending: `${webBase}/reservas/retorno?result=pending&bookingId=${booking.id}`,
+        failure: `${webBase}/reservas/retorno?result=failure&bookingId=${booking.id}`,
       },
       sellerAccessToken,
     });
