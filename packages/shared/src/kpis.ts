@@ -4,55 +4,68 @@ import { sportTypeSchema, type SportType } from './enums';
 
 export const KPIS_MAX_RANGE_DAYS = 366;
 
-export const kpisQuerySchema = z
-  .object({
-    organizationId: z.string().uuid('Invalid organization identifier').optional(),
-    venueId: z.string().uuid('Invalid venue identifier').optional(),
-    sport: sportTypeSchema.optional(),
-    from: z
-      .string()
-      .trim()
-      .refine(isValidIsoCalendarDate, 'from must be a valid calendar date in YYYY-MM-DD format')
-      .optional(),
-    to: z
-      .string()
-      .trim()
-      .refine(isValidIsoCalendarDate, 'to must be a valid calendar date in YYYY-MM-DD format')
-      .optional(),
-  })
-  .superRefine((data, ctx) => {
-    if ((data.from !== undefined) !== (data.to !== undefined)) {
+export const kpisExportFormatSchema = z.enum(['csv', 'pdf']);
+export type KpisExportFormat = z.output<typeof kpisExportFormatSchema>;
+
+const kpisFilterBaseShape = {
+  organizationId: z.string().uuid('Invalid organization identifier').optional(),
+  venueId: z.string().uuid('Invalid venue identifier').optional(),
+  sport: sportTypeSchema.optional(),
+  from: z
+    .string()
+    .trim()
+    .refine(isValidIsoCalendarDate, 'from must be a valid calendar date in YYYY-MM-DD format')
+    .optional(),
+  to: z
+    .string()
+    .trim()
+    .refine(isValidIsoCalendarDate, 'to must be a valid calendar date in YYYY-MM-DD format')
+    .optional(),
+};
+
+function validateKpisDateRange(data: { from?: string; to?: string }, ctx: z.RefinementCtx): void {
+  if ((data.from !== undefined) !== (data.to !== undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [data.from === undefined ? 'from' : 'to'],
+      message: 'Provide both from and to dates together',
+    });
+    return;
+  }
+
+  if (data.from && data.to) {
+    const fromMs = Date.parse(`${data.from}T00:00:00Z`);
+    const toMs = Date.parse(`${data.to}T00:00:00Z`);
+    if (toMs < fromMs) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: [data.from === undefined ? 'from' : 'to'],
-        message: 'Provide both from and to dates together',
+        path: ['to'],
+        message: 'to must be greater than or equal to from',
       });
       return;
     }
 
-    if (data.from && data.to) {
-      const fromMs = Date.parse(`${data.from}T00:00:00Z`);
-      const toMs = Date.parse(`${data.to}T00:00:00Z`);
-      if (toMs < fromMs) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['to'],
-          message: 'to must be greater than or equal to from',
-        });
-        return;
-      }
-
-      const spanDays = Math.floor((toMs - fromMs) / 86_400_000) + 1;
-      if (spanDays > KPIS_MAX_RANGE_DAYS) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['to'],
-          message: `Date range cannot exceed ${KPIS_MAX_RANGE_DAYS} days`,
-        });
-      }
+    const spanDays = Math.floor((toMs - fromMs) / 86_400_000) + 1;
+    if (spanDays > KPIS_MAX_RANGE_DAYS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['to'],
+        message: `Date range cannot exceed ${KPIS_MAX_RANGE_DAYS} days`,
+      });
     }
-  });
+  }
+}
+
+export const kpisQuerySchema = z.object(kpisFilterBaseShape).superRefine(validateKpisDateRange);
 export type KpisQuery = z.output<typeof kpisQuerySchema>;
+
+export const kpisExportQuerySchema = z
+  .object({
+    ...kpisFilterBaseShape,
+    format: kpisExportFormatSchema,
+  })
+  .superRefine(validateKpisDateRange);
+export type KpisExportQuery = z.output<typeof kpisExportQuerySchema>;
 
 export interface KpisScopeDto {
   organizationId: string | null;

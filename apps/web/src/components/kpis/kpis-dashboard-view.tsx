@@ -5,17 +5,26 @@ import {
   SportType,
   VenueRole,
   type KpisCourtsRankingDto,
+  type KpisExportFormat,
   type KpisHeatmapDto,
   type KpisOverviewDto,
 } from '@canchi/shared';
-import { AlertCircle, ArrowRight, CalendarRange, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CalendarRange,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SPORT_LABELS } from '@/components/search/search-demo-data';
-import { Button, Select, Skeleton } from '@/components/ui';
+import { Button, Select, Skeleton, Toast } from '@/components/ui';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/cn';
 import {
+  exportKpisReport,
   getDateRangeForPreset,
   getKpisCourtsRanking,
   getKpisHeatmap,
@@ -76,6 +85,12 @@ export function KpisDashboardView({ isOverviewRoute = false }: KpisDashboardView
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [exportingFormat, setExportingFormat] = useState<KpisExportFormat | null>(null);
+  const [exportToast, setExportToast] = useState<{
+    variant: 'success' | 'danger';
+    title: string;
+    description: string;
+  } | null>(null);
 
   const venueSelectOptions = useMemo(() => {
     const opts: { value: string; label: string }[] = [];
@@ -151,6 +166,41 @@ export function KpisDashboardView({ isOverviewRoute = false }: KpisDashboardView
     }
   }
 
+  async function handleExport(format: KpisExportFormat) {
+    const rangeErr = validateCustomDateRange(fromDate, toDate);
+    if (rangeErr) {
+      setDateError(rangeErr);
+      return;
+    }
+
+    setExportingFormat(format);
+    setExportToast(null);
+    try {
+      const result = await exportKpisReport(format, {
+        venueId: effectiveVenueId,
+        sport: (selectedSport || undefined) as SportType | undefined,
+        from: fromDate,
+        to: toDate,
+      });
+      setExportToast({
+        variant: 'success',
+        title: `Reporte ${format.toUpperCase()} descargado`,
+        description: `Se descargó ${result.filename}.`,
+      });
+    } catch (err) {
+      setExportToast({
+        variant: 'danger',
+        title: `No pudimos exportar en ${format.toUpperCase()}`,
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Ocurrió un error al generar el archivo. Intentá nuevamente.',
+      });
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -178,6 +228,28 @@ export function KpisDashboardView({ isOverviewRoute = false }: KpisDashboardView
           <Button
             type="button"
             variant="secondary"
+            leftIcon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+            isLoading={exportingFormat === 'csv'}
+            disabled={isLoading || dateError !== null || !data || exportingFormat !== null}
+            onClick={() => void handleExport('csv')}
+            className="min-h-12"
+          >
+            Exportar CSV
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            leftIcon={<FileText className="h-4 w-4" aria-hidden="true" />}
+            isLoading={exportingFormat === 'pdf'}
+            disabled={isLoading || dateError !== null || !data || exportingFormat !== null}
+            onClick={() => void handleExport('pdf')}
+            className="min-h-12"
+          >
+            Exportar PDF
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
             leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
             onClick={() => setReloadNonce((n) => n + 1)}
             className="min-h-12"
@@ -186,6 +258,15 @@ export function KpisDashboardView({ isOverviewRoute = false }: KpisDashboardView
           </Button>
         </div>
       </div>
+
+      {exportToast && (
+        <Toast
+          variant={exportToast.variant}
+          title={exportToast.title}
+          description={exportToast.description}
+          onDismiss={() => setExportToast(null)}
+        />
+      )}
 
       {/* Filters Toolbar */}
       <section

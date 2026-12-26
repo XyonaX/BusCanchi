@@ -70,6 +70,10 @@ class BookingsBackedKpisRepository implements KpisRepository {
     return [this.venueId];
   }
 
+  async listVenueNames(venueIds: string[]): Promise<Array<{ id: string; name: string }>> {
+    return venueIds.includes(this.venueId) ? [{ id: this.venueId, name: this.venueName }] : [];
+  }
+
   async loadKpisDataset(
     _venueIds: string[],
     windowStart: Date,

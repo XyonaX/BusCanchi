@@ -3,12 +3,13 @@ import {
   KPIS_MAX_RANGE_DAYS,
   type CourtRankingItemDto,
   type KpisCourtsRankingDto,
+  type KpisExportFormat,
   type KpisHeatmapDto,
   type KpisOverviewDto,
   type KpisRevenueByMethodDto,
   type SportType,
 } from '@canchi/shared';
-import { apiClient } from './api-client';
+import { ApiError, apiClient, getAccessToken } from './api-client';
 
 export type KpisDatePreset = 'today' | '7d' | '30d' | 'custom';
 
@@ -131,6 +132,73 @@ export function getKpisCourtsRanking(
     `/kpis/courts-ranking?${buildKpisQueryString(params)}`,
     { signal },
   );
+}
+
+function extractFilenameFromDisposition(headerValue: string | null, fallback: string): string {
+  if (!headerValue) return fallback;
+  const match = /filename="?([^";\r\n]+)"?/i.exec(headerValue);
+  const raw = match?.[1]?.trim();
+  if (!raw) return fallback;
+  const sanitized = raw.replace(/[\\/]/g, '');
+  return sanitized || fallback;
+}
+
+export async function exportKpisReport(
+  format: KpisExportFormat,
+  params: KpisFilterParams,
+): Promise<{ filename: string }> {
+  const token = getAccessToken();
+  const headers: HeadersInit = {
+    Accept: format === 'pdf' ? 'application/pdf' : 'text/csv',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const query = new URLSearchParams(buildKpisQueryString(params));
+  query.set('format', format);
+
+  const response = await fetch(`/api/v1/kpis/export?${query.toString()}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  });
+
+  if (!response.ok) {
+    let code = 'http_error';
+    let message =
+      response.status === 403
+        ? 'No tenés permisos para exportar reportes de estas sedes.'
+        : `No pudimos exportar el reporte en ${format.toUpperCase()}. Intentá nuevamente.`;
+    try {
+      const payload = (await response.json()) as { error?: { code?: string; message?: string } };
+      code = payload.error?.code ?? code;
+      if (payload.error?.message && response.status !== 403) {
+        message = payload.error.message;
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiError(message, response.status, code);
+  }
+
+  const fallbackFilename = `canchi-kpis-${params.from}_${params.to}.${format}`;
+  const filename = extractFilenameFromDisposition(
+    response.headers.get('content-disposition'),
+    fallbackFilename,
+  );
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+
+  return { filename };
 }
 
 export function aggregateCourtsBySport(
