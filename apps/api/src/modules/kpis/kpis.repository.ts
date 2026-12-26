@@ -62,6 +62,7 @@ export interface KpisRepository {
     organizationId?: string,
     venueId?: string,
   ): Promise<string[]>;
+  listVenueNames(venueIds: string[]): Promise<Array<{ id: string; name: string }>>;
   loadKpisDataset(
     venueIds: string[],
     windowStart: Date,
@@ -157,6 +158,15 @@ export class PrismaKpisRepository implements KpisRepository {
     }
 
     return venues.map((v) => v.id);
+  }
+
+  async listVenueNames(venueIds: string[]): Promise<Array<{ id: string; name: string }>> {
+    if (venueIds.length === 0) return [];
+    return this.client.venue.findMany({
+      where: { id: { in: venueIds } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
   }
 
   async loadKpisDataset(
@@ -322,6 +332,14 @@ export class InMemoryKpisRepository implements KpisRepository {
     }
 
     return matching.map((v) => v.id);
+  }
+
+  async listVenueNames(venueIds: string[]): Promise<Array<{ id: string; name: string }>> {
+    const venueSet = new Set(venueIds);
+    return [...this.venues.values()]
+      .filter((v) => venueSet.has(v.id))
+      .map((v) => ({ id: v.id, name: v.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async loadKpisDataset(

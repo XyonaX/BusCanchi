@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import {
   ARGENTINA_TIMEZONE,
   BookingSource,
@@ -5,6 +6,7 @@ import {
   timeToMinutes,
   type CourtRankingItemDto,
   type KpisCourtsRankingDto,
+  type KpisExportQuery,
   type KpisHeatmapCellDto,
   type KpisHeatmapDto,
   type KpisOverviewDto,
@@ -14,8 +16,27 @@ import {
   type PlatformRole,
 } from '@canchi/shared';
 import { toArgentinaDateString, toArgentinaDayMinute } from '../pricing/price-quote.service';
+import {
+  buildKpisExportFilename,
+  createKpisCsvStream,
+  generateKpisReportPdf,
+} from './kpis-export.generator';
 import { KPIS_CACHE_TTL_SECONDS, type KpisCache } from './kpis.cache';
 import type { KpiCourtRecord, KpisDataset, KpisRepository } from './kpis.repository';
+
+export type KpisExportResult =
+  | {
+      format: 'csv';
+      filename: string;
+      contentType: 'text/csv; charset=utf-8';
+      stream: Readable;
+    }
+  | {
+      format: 'pdf';
+      filename: string;
+      contentType: 'application/pdf';
+      buffer: Buffer;
+    };
 
 const MS_PER_DAY = 86_400_000;
 const MS_PER_MINUTE = 60_000;
@@ -387,5 +408,45 @@ export class KpisService {
     const ranking: KpisCourtsRankingDto = { scope, courts };
     await this.cache.set(cacheKey, ranking, KPIS_CACHE_TTL_SECONDS);
     return ranking;
+  }
+
+  async exportReport(
+    userId: string,
+    platformRole: PlatformRole,
+    query: KpisExportQuery,
+  ): Promise<KpisExportResult> {
+    const { format, ...kpisQuery } = query;
+    const [overview, heatmap, ranking] = await Promise.all([
+      this.getOverview(userId, platformRole, kpisQuery),
+      this.getHeatmap(userId, platformRole, kpisQuery),
+      this.getCourtsRanking(userId, platformRole, kpisQuery),
+    ]);
+
+    const venues = await this.repo.listVenueNames(overview.scope.venueIds);
+    const filename = buildKpisExportFilename(overview.scope.from, overview.scope.to, format);
+    const reportData = {
+      overview,
+      heatmap,
+      ranking,
+      venueNames: venues.map((v) => v.name),
+      generatedAt: this.nowProvider(),
+    };
+
+    if (format === 'csv') {
+      return {
+        format: 'csv',
+        filename,
+        contentType: 'text/csv; charset=utf-8',
+        stream: createKpisCsvStream(reportData),
+      };
+    }
+
+    const buffer = await generateKpisReportPdf(reportData);
+    return {
+      format: 'pdf',
+      filename,
+      contentType: 'application/pdf',
+      buffer,
+    };
   }
 }

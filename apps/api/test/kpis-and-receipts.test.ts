@@ -11,6 +11,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { signAccessToken } from '../src/modules/auth/jwt';
+import { escapeCsvCell } from '../src/modules/kpis/kpis-export.generator';
 import { InMemoryKpisCache } from '../src/modules/kpis/kpis.cache';
 import { InMemoryKpisRepository } from '../src/modules/kpis/kpis.repository';
 import { KpisService } from '../src/modules/kpis/kpis.service';
@@ -25,6 +26,8 @@ const VENUE_B_ID = '33333333-3333-4333-8333-333333333333';
 const COURT_A1_ID = '44444444-4444-4444-8444-444444444444';
 const COURT_B1_ID = '55555555-5555-4555-8555-555555555555';
 const OWNER_ID = '66666666-6666-4666-8666-666666666666';
+const MANAGER_ID = '66666666-6666-4666-8666-666666666667';
+const RECEPTIONIST_ID = '66666666-6666-4666-8666-666666666668';
 const PLAYER_ID = '77777777-7777-4777-8777-777777777777';
 const OTHER_PLAYER_ID = '88888888-8888-4888-8888-888888888888';
 const CONFIRMED_BOOKING_ID = '99999999-9999-4999-8999-999999999999';
@@ -53,13 +56,31 @@ function setupHarness() {
     userId: OWNER_ID,
     role: VenueRole.OWNER,
   });
+  rbacRepo.addMembership({
+    organizationId: ORG_ID,
+    venueId: VENUE_A_ID,
+    userId: MANAGER_ID,
+    role: VenueRole.MANAGER,
+  });
+  rbacRepo.addMembership({
+    organizationId: ORG_ID,
+    venueId: VENUE_A_ID,
+    userId: RECEPTIONIST_ID,
+    role: VenueRole.RECEPTIONIST,
+  });
 
   // Operating hours: Wed (day 3) 18:00 - 22:00 (240 min/court)
   const wedHours = [
     { dayOfWeek: 3, openTime: '18:00', closeTime: '22:00', closesNextDay: false, isClosed: false },
   ];
 
-  kpisRepo.seedVenue({ id: VENUE_A_ID, organizationId: ORG_ID, ownerId: OWNER_ID, name: 'Sede A' });
+  kpisRepo.seedVenue({
+    id: VENUE_A_ID,
+    organizationId: ORG_ID,
+    ownerId: OWNER_ID,
+    name: 'Sede A',
+    managerUserIds: [MANAGER_ID],
+  });
   kpisRepo.seedVenue({ id: VENUE_B_ID, organizationId: ORG_ID, ownerId: OWNER_ID, name: 'Sede B' });
 
   kpisRepo.seedCourt({
@@ -232,6 +253,8 @@ function setupHarness() {
     receiptStorage,
     receiptsService,
     ownerToken: bearerFor(OWNER_ID, 'owner@canchi.test'),
+    managerToken: bearerFor(MANAGER_ID, 'manager@canchi.test'),
+    receptionistToken: bearerFor(RECEPTIONIST_ID, 'reception@canchi.test'),
     playerToken: bearerFor(PLAYER_ID, 'player@canchi.test'),
     otherPlayerToken: bearerFor(OTHER_PLAYER_ID, 'other@canchi.test'),
   };
@@ -361,5 +384,101 @@ describe('PDF Receipt Generator with QR (BE-032)', () => {
     expect(second.status).toBe(200);
     expect(second.headers['x-receipt-source']).toBe('storage');
     expect(receiptStorage.putCalls).toBe(1);
+  });
+});
+
+function parseBinary(res: request.Response, cb: (err: Error | null, body: Buffer) => void) {
+  const chunks: Buffer[] = [];
+  res.on('data', (chunk: Buffer) => chunks.push(chunk));
+  res.on('end', () => cb(null, Buffer.concat(chunks)));
+}
+
+describe('KPIs Report Export CSV & PDF (BE-033)', () => {
+  it('streams UTF-8 CSV with BOM, ARS values, and Argentina dates for OWNER', async () => {
+    const { app, ownerToken } = setupHarness();
+
+    const res = await request(app)
+      .get(`/v1/kpis/export?format=csv&organizationId=${ORG_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', ownerToken)
+      .buffer(true)
+      .parse(parseBinary);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv; charset=utf-8');
+    expect(res.headers['content-disposition']).toBe(
+      'attachment; filename="canchi-kpis-2026-12-23_2026-12-23.csv"',
+    );
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+
+    const rawBytes = res.body as Buffer;
+    expect(rawBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
+
+    const csvText = rawBytes.toString('utf8');
+    expect(csvText).toContain('23/12/2026 - 23/12/2026');
+    expect(csvText).toContain('America/Argentina/Buenos_Aires');
+    expect(csvText).toContain('Sede A | Sede B');
+    expect(csvText).toContain('Ingresos confirmados (ARS),$ 70.000');
+    expect(csvText).toContain('Mercado Pago,$ 9.000');
+    expect(csvText).toContain('Efectivo,$ 40.000');
+    expect(csvText).toContain('Pádel 1');
+    expect(csvText).toContain('Fútbol 5');
+  });
+
+  it('generates branded PDF report for MANAGER scoped to authorized venue', async () => {
+    const { app, managerToken } = setupHarness();
+
+    const res = await request(app)
+      .get(`/v1/kpis/export?format=pdf&venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', managerToken)
+      .buffer(true)
+      .parse(parseBinary);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.headers['content-disposition']).toBe(
+      'attachment; filename="canchi-kpis-2026-12-23_2026-12-23.pdf"',
+    );
+    const pdfBytes = res.body as Buffer;
+    expect(pdfBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(pdfBytes.length).toBeGreaterThan(1000);
+  });
+
+  it('enforces auth, RBAC (blocks PLAYER and RECEPTIONIST), and validates export format', async () => {
+    const { app, ownerToken, playerToken, receptionistToken } = setupHarness();
+
+    const unauth = await request(app).get(
+      `/v1/kpis/export?format=csv&venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`,
+    );
+    expect(unauth.status).toBe(401);
+
+    const playerRes = await request(app)
+      .get(`/v1/kpis/export?format=csv&venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', playerToken);
+    expect(playerRes.status).toBe(403);
+
+    const receptionistRes = await request(app)
+      .get(`/v1/kpis/export?format=pdf&venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', receptionistToken);
+    expect(receptionistRes.status).toBe(403);
+
+    const invalidFormat = await request(app)
+      .get(`/v1/kpis/export?format=xlsx&venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', ownerToken);
+    expect(invalidFormat.status).toBe(400);
+
+    const missingFormat = await request(app)
+      .get(`/v1/kpis/export?venueId=${VENUE_A_ID}&from=2026-12-23&to=2026-12-23`)
+      .set('Authorization', ownerToken);
+    expect(missingFormat.status).toBe(400);
+  });
+
+  it('neutralizes CSV formula injection payloads while preserving plain numbers', () => {
+    expect(escapeCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(escapeCsvCell('+cmd|"/c calc"!A0')).toBe('"\'+cmd|""/c calc""!A0"');
+    expect(escapeCsvCell('-1+1')).toBe("'-1+1");
+    expect(escapeCsvCell('@SUM(1,2)')).toBe('"\'@SUM(1,2)"');
+    expect(escapeCsvCell('-42.5')).toBe('-42.5');
+    expect(escapeCsvCell(125)).toBe('125');
   });
 });

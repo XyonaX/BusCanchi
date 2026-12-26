@@ -1,4 +1,4 @@
-import type { KpisQuery } from '@canchi/shared';
+import type { KpisExportQuery, KpisQuery } from '@canchi/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../shared/errors/app-error';
 import { getValidatedQuery } from '../../shared/middlewares/validate';
@@ -9,6 +9,7 @@ export interface KpisController {
   getOverview: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   getHeatmap: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   getCourtsRanking: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  exportReport: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 function getAuthInfo(req: Request) {
@@ -48,6 +49,36 @@ export function createKpisController(service: KpisService): KpisController {
         const query = getValidatedQuery<KpisQuery>(req);
         const data = await service.getCourtsRanking(auth.userId, auth.platformRole, query);
         sendData(res, data);
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    async exportReport(req, res, next) {
+      try {
+        const auth = getAuthInfo(req);
+        const query = getValidatedQuery<KpisExportQuery>(req);
+        const result = await service.exportReport(auth.userId, auth.platformRole, query);
+
+        res.setHeader('Content-Type', result.contentType);
+        res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+
+        if (result.format === 'csv') {
+          result.stream.on('error', (err) => {
+            if (res.headersSent) {
+              res.destroy(err);
+              return;
+            }
+            next(err);
+          });
+          res.status(200);
+          result.stream.pipe(res);
+          return;
+        }
+
+        res.status(200).send(result.buffer);
       } catch (err) {
         next(err);
       }

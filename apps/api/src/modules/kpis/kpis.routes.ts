@@ -1,4 +1,4 @@
-import { kpisQuerySchema } from '@canchi/shared';
+import { kpisExportQuerySchema, kpisQuerySchema } from '@canchi/shared';
 import { Router } from 'express';
 import { requireAuth } from '../../shared/middlewares/require-auth';
 import { validateQuery } from '../../shared/middlewares/validate';
@@ -15,6 +15,7 @@ export function createKpisRouter(controller: KpisController): Router {
     validateQuery(kpisQuerySchema),
     controller.getCourtsRanking,
   );
+  router.get('/export', requireAuth, validateQuery(kpisExportQuerySchema), controller.exportReport);
 
   return router;
 }
