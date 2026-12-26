@@ -35,6 +35,16 @@ export class VenuePhotosService {
     this.cacheInvalidator = cacheInvalidator;
   }
 
+  async listPhotos(venueId: string): Promise<VenuePhotoDto[]> {
+    const exists = await this.repo.venueExists(venueId);
+    if (!exists) {
+      throw AppError.notFound('Venue not found');
+    }
+
+    const photos = await this.repo.listByVenueId(venueId);
+    return photos.map((record) => toVenuePhotoDto(record, this.storage));
+  }
+
   async uploadPhoto(input: {
     venueId: string;
     fileBuffer: Buffer;

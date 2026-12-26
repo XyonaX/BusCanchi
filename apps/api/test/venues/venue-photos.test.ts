@@ -199,6 +199,20 @@ describe('VenuePhotos HTTP endpoints — upload, reorder & delete (BE-015)', () 
     const photo1Id = upload1.body.data.id as string;
     const photo2Id = upload2.body.data.id as string;
 
+    // List venue photos: outsider blocked (403), owner gets ordered list (200)
+    const listForbiddenRes = await request(app)
+      .get(`/v1/venues/${venueId}/photos`)
+      .set('Authorization', `Bearer ${outsiderToken}`);
+    expect(listForbiddenRes.status).toBe(403);
+
+    const listRes = await request(app)
+      .get(`/v1/venues/${venueId}/photos`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data).toHaveLength(2);
+    expect(listRes.body.data[0].id).toBe(photo1Id);
+    expect(listRes.body.data[1].id).toBe(photo2Id);
+
     // Reorder swaps primary photo
     const reorderRes = await request(app)
       .patch(`/v1/venues/${venueId}/photos/reorder`)

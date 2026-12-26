@@ -42,6 +42,7 @@ export const parseVenuePhotoUpload: RequestHandler = (req, res, next) => {
 };
 
 export interface VenuePhotosController {
+  list: RequestHandler;
   upload: RequestHandler;
   reorder: RequestHandler;
   remove: RequestHandler;
@@ -49,6 +50,12 @@ export interface VenuePhotosController {
 
 export function createVenuePhotosController(service: VenuePhotosService): VenuePhotosController {
   return {
+    list: async (req, res) => {
+      const { venueId } = getValidatedParams<VenueIdParams>(req);
+      const photos = await service.listPhotos(venueId);
+      sendData(res, photos, 200);
+    },
+
     upload: async (req, res) => {
       const { venueId } = getValidatedParams<VenueIdParams>(req);
       const file = req.file;

@@ -10,15 +10,18 @@ import {
   Clock,
   ExternalLink,
   LayoutGrid,
+  MapPin,
   Menu,
   Users,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Badge, Select } from '@/components/ui';
+import { useOptionalAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/cn';
+import { useDashboardVenueStore } from '@/stores/dashboard-venue-store';
 import { BrandLogo } from './brand-logo';
 import {
   DEFAULT_DEMO_VENUES,
@@ -37,6 +40,7 @@ const DASHBOARD_ICONS: Record<DashboardNavItem['key'], ReactNode> = {
   precios: <Clock className="h-5 w-5 shrink-0" aria-hidden="true" />,
   kpis: <BarChart3 className="h-5 w-5 shrink-0" aria-hidden="true" />,
   equipo: <Users className="h-5 w-5 shrink-0" aria-hidden="true" />,
+  sedes: <MapPin className="h-5 w-5 shrink-0" aria-hidden="true" />,
   onboarding: <Building2 className="h-5 w-5 shrink-0" aria-hidden="true" />,
 };
 
@@ -50,19 +54,55 @@ export interface DashboardShellProps {
 
 export function DashboardShell({
   children,
-  role = VenueRole.OWNER,
-  venues = DEFAULT_DEMO_VENUES,
+  role,
+  venues,
   activeVenueId,
   onVenueChange,
 }: DashboardShellProps) {
   const pathname = usePathname() ?? '/gestion';
+  const auth = useOptionalAuth();
+  const storeVenueId = useDashboardVenueStore((s) => s.activeVenueId);
+  const setStoreVenueId = useDashboardVenueStore((s) => s.setActiveVenueId);
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [internalVenueId, setInternalVenueId] = useState<string>(venues[0]?.id ?? '');
 
-  const currentVenueId = activeVenueId ?? internalVenueId;
-  const visibleItems = getVisibleDashboardNavItems(role);
-  const roleLabel = VENUE_ROLE_LABELS[role];
+  const resolvedVenues = useMemo<readonly VenueSummaryOption[]>(() => {
+    if (venues && venues.length > 0) return venues;
+    if (auth?.venues && auth.venues.length > 0) {
+      return auth.venues.map((v) => ({
+        id: v.venueId,
+        name: v.venueName,
+        status: v.status ?? 'APPROVED',
+      }));
+    }
+    return DEFAULT_DEMO_VENUES;
+  }, [auth?.venues, venues]);
+
+  const [internalVenueId, setInternalVenueId] = useState<string>(resolvedVenues[0]?.id ?? '');
+
+  const candidateVenueId = activeVenueId ?? storeVenueId ?? internalVenueId;
+  const currentVenueId = resolvedVenues.some((v) => v.id === candidateVenueId)
+    ? candidateVenueId
+    : (resolvedVenues[0]?.id ?? '');
+
+  const effectiveRole: VenueRoleType = useMemo(() => {
+    if (role) return role;
+    const matched = auth?.venues.find((v) => v.venueId === currentVenueId);
+    if (matched) return matched.role;
+    return auth?.venues[0]?.role ?? VenueRole.OWNER;
+  }, [auth?.venues, currentVenueId, role]);
+
+  const visibleItems = getVisibleDashboardNavItems(effectiveRole);
+  const roleLabel = VENUE_ROLE_LABELS[effectiveRole];
+
+  useEffect(() => {
+    if (activeVenueId === undefined && currentVenueId && storeVenueId !== currentVenueId) {
+      if (auth?.venues.some((v) => v.venueId === currentVenueId)) {
+        setStoreVenueId(currentVenueId);
+      }
+    }
+  }, [activeVenueId, auth?.venues, currentVenueId, setStoreVenueId, storeVenueId]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -79,6 +119,9 @@ export function DashboardShell({
 
   function handleVenueSelect(nextVenueId: string) {
     setInternalVenueId(nextVenueId);
+    if (activeVenueId === undefined) {
+      setStoreVenueId(nextVenueId);
+    }
     onVenueChange?.(nextVenueId);
   }
 
@@ -258,7 +301,7 @@ export function DashboardShell({
                   aria-label="Sede activa"
                   value={currentVenueId}
                   onChange={(e) => handleVenueSelect(e.target.value)}
-                  options={venues.map((v) => ({
+                  options={resolvedVenues.map((v) => ({
                     value: v.id,
                     label: v.name,
                   }))}
