@@ -45,6 +45,7 @@ export interface AdminVenueModerationDto {
   id: string;
   organizationId: string;
   organizationName: string;
+  organizationCuit: string;
   ownerId: string;
   ownerEmail: string;
   ownerFullName: string;
@@ -52,12 +53,44 @@ export interface AdminVenueModerationDto {
   name: string;
   province: string;
   city: string;
+  neighborhood: string | null;
   address: string;
+  whatsappPhone: string | null;
+  latitude: number;
+  longitude: number;
+  depositPercent: number;
+  cancelNoticeHours: number;
   status: VenueStatus;
   rejectionReason: string | null;
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export const listAdminAuditLogsQuerySchema = paginationQuerySchema.extend({
+  entityType: z.string().trim().min(1).max(60).optional(),
+  action: z.string().trim().min(1).max(80).optional(),
+  venueId: z.string().uuid('Invalid venue identifier').optional(),
+});
+export type ListAdminAuditLogsQuery = z.output<typeof listAdminAuditLogsQuerySchema>;
+
+export interface AdminAuditLogItemDto {
+  id: string;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorFullName: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  venueId: string | null;
+  venueName: string | null;
+  entityType: string;
+  entityId: string;
+  action: string;
+  previousState: Record<string, unknown> | null;
+  newState: Record<string, unknown> | null;
+  reason: string | null;
+  ipAddress: string | null;
+  createdAt: string;
 }
 
 export interface VenueModerationAuditLogDto {

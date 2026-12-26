@@ -36,6 +36,7 @@ function setupHarness() {
     id: VENUE_PENDING_ID,
     organizationId: ORG_ID,
     organizationName: 'Grupo Deportivo Norte',
+    organizationCuit: '30-71512345-9',
     ownerId: OWNER_ID,
     ownerEmail: 'owner@canchi.test',
     ownerFullName: 'Martín Dueño',
@@ -43,7 +44,13 @@ function setupHarness() {
     name: 'Norte Pádel Club',
     province: 'Buenos Aires',
     city: 'Vicente López',
+    neighborhood: 'Olivos',
     address: 'Av. Maipú 1200',
+    whatsappPhone: '+5491155551234',
+    latitude: -34.5167,
+    longitude: -58.4833,
+    depositPercent: 30,
+    cancelNoticeHours: 6,
     status: VenueStatus.PENDING_REVIEW,
     rejectionReason: null,
     approvedAt: null,
@@ -55,6 +62,7 @@ function setupHarness() {
     id: VENUE_APPROVED_ID,
     organizationId: ORG_ID,
     organizationName: 'Grupo Deportivo Norte',
+    organizationCuit: '30-71512345-9',
     ownerId: OWNER_ID,
     ownerEmail: 'owner@canchi.test',
     ownerFullName: 'Martín Dueño',
@@ -62,7 +70,13 @@ function setupHarness() {
     name: 'Palermo Fútbol Club',
     province: 'Buenos Aires',
     city: 'CABA',
+    neighborhood: 'Palermo',
     address: 'Av. Córdoba 4500',
+    whatsappPhone: null,
+    latitude: -34.5889,
+    longitude: -58.4265,
+    depositPercent: 30,
+    cancelNoticeHours: 12,
     status: VenueStatus.APPROVED,
     rejectionReason: null,
     approvedAt: new Date('2026-12-10T12:00:00.000Z'),
@@ -182,6 +196,9 @@ describe('Admin Club Moderation (BE-012)', () => {
     expect(listRes.status).toBe(200);
     expect(listRes.body.data).toHaveLength(1);
     expect(listRes.body.data[0].id).toBe(VENUE_PENDING_ID);
+    expect(listRes.body.data[0].organizationCuit).toBe('30-71512345-9');
+    expect(listRes.body.data[0].latitude).toBe(-34.5167);
+    expect(listRes.body.data[0].longitude).toBe(-58.4833);
 
     const approveRes = await request(app)
       .patch(`/v1/admin/venues/${VENUE_PENDING_ID}/status`)
@@ -231,6 +248,45 @@ describe('Admin Club Moderation (BE-012)', () => {
     expect(rejectRes.body.data.venue.rejectionReason).toBe('Falta constancia de CUIT vigente');
     expect(adminRepo.auditLogs[0]?.reason).toBe('Falta constancia de CUIT vigente');
     expect(notifier.events[0]?.newStatus).toBe(VenueStatus.REJECTED);
+  });
+
+  it('exposes GET /v1/admin/audit-logs strictly to PLATFORM_ADMIN with filtering and pagination', async () => {
+    const { app, adminToken, ownerToken, outsiderToken } = setupHarness();
+
+    const unauth = await request(app).get('/v1/admin/audit-logs');
+    expect(unauth.status).toBe(401);
+
+    const playerRes = await request(app)
+      .get('/v1/admin/audit-logs')
+      .set('Authorization', outsiderToken);
+    expect(playerRes.status).toBe(403);
+
+    const ownerRes = await request(app)
+      .get('/v1/admin/audit-logs')
+      .set('Authorization', ownerToken);
+    expect(ownerRes.status).toBe(403);
+
+    await request(app)
+      .patch(`/v1/admin/venues/${VENUE_PENDING_ID}/status`)
+      .set('Authorization', adminToken)
+      .send({ status: 'REJECTED', reason: 'Falta constancia de CUIT vigente' });
+
+    const auditRes = await request(app)
+      .get('/v1/admin/audit-logs?entityType=Venue&action=VENUE_STATUS_REJECTED')
+      .set('Authorization', adminToken);
+
+    expect(auditRes.status).toBe(200);
+    expect(auditRes.body.data).toHaveLength(1);
+    expect(auditRes.body.data[0]).toMatchObject({
+      actorId: ADMIN_ID,
+      entityType: 'Venue',
+      entityId: VENUE_PENDING_ID,
+      action: 'VENUE_STATUS_REJECTED',
+      previousState: { status: VenueStatus.PENDING_REVIEW },
+      newState: { status: VenueStatus.REJECTED },
+      reason: 'Falta constancia de CUIT vigente',
+    });
+    expect(auditRes.body.meta.total).toBe(1);
   });
 });
 
