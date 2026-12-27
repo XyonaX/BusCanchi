@@ -5,6 +5,7 @@ import type {
   RegisterInput,
   ResendVerificationInput,
   ResetPasswordInput,
+  UpdateProfileInput,
   VerifyEmailInput,
 } from '@canchi/shared';
 import type { Request, RequestHandler } from 'express';
@@ -31,6 +32,7 @@ export interface AuthController {
   refresh: RequestHandler;
   logout: RequestHandler;
   me: RequestHandler;
+  updateMe: RequestHandler;
   forgotPassword: RequestHandler;
   resetPassword: RequestHandler;
   googleStart: RequestHandler;
@@ -116,6 +118,13 @@ export function createAuthController(authService: AuthService): AuthController {
     me: async (req, res) => {
       const auth = getAuthContext(req);
       const result = await authService.getMe(auth.userId);
+      sendData(res, result, 200);
+    },
+
+    updateMe: async (req, res) => {
+      const auth = getAuthContext(req);
+      const dto = getValidatedBody<UpdateProfileInput>(req);
+      const result = await authService.updateMe(auth.userId, dto);
       sendData(res, result, 200);
     },
 

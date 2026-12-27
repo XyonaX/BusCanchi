@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { PlatformRole, type PlatformRole as PlatformRoleType } from '@canchi/shared';
+import {
+  PlatformRole,
+  type PlatformRole as PlatformRoleType,
+  type UpdateProfileInput,
+} from '@canchi/shared';
 import type { PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../../config/prisma';
 import { AppError } from '../../shared/errors/app-error';
@@ -17,6 +21,8 @@ export interface AuthUserRecord {
   emailVerifyExpiresAt: Date | null;
   passwordResetTokenHash: string | null;
   passwordResetExpiresAt: Date | null;
+  emailNotifications: boolean;
+  pushNotifications: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,6 +81,7 @@ export interface AuthRepository {
   createGoogleUser(input: CreateGoogleUserInput): Promise<AuthUserRecord>;
   linkGoogleAccount(userId: string, googleId: string): Promise<AuthUserRecord>;
   markEmailVerified(userId: string): Promise<AuthUserRecord>;
+  updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserRecord>;
   updateVerificationToken(
     userId: string,
     tokenHash: string,
@@ -250,6 +257,22 @@ export class PrismaAuthRepository implements AuthRepository {
         emailVerified: true,
         emailVerifyTokenHash: null,
         emailVerifyExpiresAt: null,
+      },
+    });
+  }
+
+  async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserRecord> {
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.emailNotifications !== undefined
+          ? { emailNotifications: input.emailNotifications }
+          : {}),
+        ...(input.pushNotifications !== undefined
+          ? { pushNotifications: input.pushNotifications }
+          : {}),
       },
     });
   }
@@ -475,6 +498,8 @@ export class InMemoryAuthRepository implements AuthRepository {
       emailVerifyExpiresAt: input.emailVerifyExpiresAt,
       passwordResetTokenHash: null,
       passwordResetExpiresAt: null,
+      emailNotifications: true,
+      pushNotifications: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -508,6 +533,8 @@ export class InMemoryAuthRepository implements AuthRepository {
       emailVerifyExpiresAt: null,
       passwordResetTokenHash: null,
       passwordResetExpiresAt: null,
+      emailNotifications: true,
+      pushNotifications: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -553,6 +580,27 @@ export class InMemoryAuthRepository implements AuthRepository {
       emailVerified: true,
       emailVerifyTokenHash: null,
       emailVerifyExpiresAt: null,
+      updatedAt: new Date(),
+    };
+    this.users.set(userId, updated);
+    return updated;
+  }
+
+  async updateProfile(userId: string, input: UpdateProfileInput): Promise<AuthUserRecord> {
+    const user = this.users.get(userId);
+    if (!user) {
+      throw AppError.notFound('User not found');
+    }
+    const updated: AuthUserRecord = {
+      ...user,
+      ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      ...(input.emailNotifications !== undefined
+        ? { emailNotifications: input.emailNotifications }
+        : {}),
+      ...(input.pushNotifications !== undefined
+        ? { pushNotifications: input.pushNotifications }
+        : {}),
       updatedAt: new Date(),
     };
     this.users.set(userId, updated);

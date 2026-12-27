@@ -7,6 +7,7 @@ import type {
   RegisterInput,
   ResendVerificationInput,
   ResetPasswordInput,
+  UpdateProfileInput,
   VerifyEmailInput,
 } from '@canchi/shared';
 import { env } from '../../config/env';
@@ -73,6 +74,8 @@ function toPublicUserDto(user: AuthUserRecord): PublicUserDto {
     phone: user.phone,
     platformRole: user.platformRole,
     emailVerified: user.emailVerified,
+    emailNotifications: user.emailNotifications,
+    pushNotifications: user.pushNotifications,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -481,6 +484,17 @@ export class AuthService {
     }
     return {
       user: toPublicUserDto(user),
+    };
+  }
+
+  async updateMe(userId: string, input: UpdateProfileInput): Promise<{ user: PublicUserDto }> {
+    const existing = await this.repo.findById(userId);
+    if (!existing) {
+      throw AppError.unauthorized('User not found', 'user_not_found');
+    }
+    const updated = await this.repo.updateProfile(userId, input);
+    return {
+      user: toPublicUserDto(updated),
     };
   }
 

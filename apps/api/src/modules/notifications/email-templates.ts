@@ -313,3 +313,63 @@ export function renderBookingCancellationEmail(
 
   return { subject, text, html };
 }
+
+export interface BookingReminderEmailTemplateInput {
+  playerName: string;
+  bookingCode: string;
+  venueName: string;
+  venueAddress: string;
+  courtName: string;
+  startsAtLabel: string;
+  remainingAtClubCents: number;
+  ticketUrl: string;
+}
+
+export function renderBookingReminderEmail(
+  input: BookingReminderEmailTemplateInput,
+): RenderedEmailTemplate {
+  const safePlayer = escapeHtml(input.playerName);
+  const safeCode = escapeHtml(input.bookingCode);
+  const safeVenue = escapeHtml(input.venueName);
+  const safeAddress = escapeHtml(input.venueAddress);
+  const safeCourt = escapeHtml(input.courtName);
+  const safeStarts = escapeHtml(input.startsAtLabel);
+  const safeUrl = escapeHtml(input.ticketUrl);
+  const remainingFormatted = formatArsFromCents(input.remainingAtClubCents);
+
+  const subject = `Recordatorio: tu turno en ${input.venueName} empieza en 2 hs (${input.bookingCode})`;
+
+  const text = [
+    `Hola ${input.playerName},`,
+    '',
+    `Te recordamos que tu turno ${input.bookingCode} en ${input.venueName} empieza en menos de 2 horas.`,
+    `Cancha: ${input.courtName}`,
+    `Horario: ${input.startsAtLabel}`,
+    `Dirección: ${input.venueAddress}`,
+    `Saldo pendiente en sede: ${remainingFormatted}`,
+    '',
+    `Ver tu ticket y QR: ${input.ticketUrl}`,
+  ].join('\n');
+
+  const html = wrapLayout(
+    subject,
+    `<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#0F172A;">¡Tu partido está por empezar!</h1>
+    <p style="margin:0 0 20px;font-size:15px;line-height:1.5;color:#475569;">
+      Hola <strong>${safePlayer}</strong>, te recordamos que en menos de 2 horas jugás en <strong>${safeVenue}</strong>.
+    </p>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 20px;border:1px solid #E2E8F0;border-radius:8px;">
+      <tr><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#475569;font-size:14px;">Código</td><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;">${safeCode}</td></tr>
+      <tr><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#475569;font-size:14px;">Cancha</td><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-weight:600;text-align:right;">${safeCourt}</td></tr>
+      <tr><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#475569;font-size:14px;">Horario</td><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;">${safeStarts}</td></tr>
+      <tr><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;color:#475569;font-size:14px;">Dirección</td><td style="padding:10px 14px;border-bottom:1px solid #E2E8F0;text-align:right;">${safeAddress}</td></tr>
+      <tr><td style="padding:10px 14px;color:#475569;font-size:14px;">Saldo en sede</td><td style="padding:10px 14px;font-weight:600;color:#047857;text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(remainingFormatted)}</td></tr>
+    </table>
+    <p style="margin:0;">
+      <a href="${safeUrl}" style="display:inline-block;background-color:#047857;color:#FFFFFF;text-decoration:none;font-weight:600;padding:14px 24px;border-radius:8px;">
+        Ver ticket y QR
+      </a>
+    </p>`,
+  );
+
+  return { subject, text, html };
+}

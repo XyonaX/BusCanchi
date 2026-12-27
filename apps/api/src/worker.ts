@@ -4,12 +4,25 @@ import { env } from './config/env';
 import { logger } from './config/logger';
 import { closeRedisClient } from './config/redis';
 import {
+  BookingRemindersService,
+  PrismaBookingRemindersRepository,
+} from './modules/bookings/booking-reminders.service';
+import {
   HoldExpirationService,
   PrismaHoldExpirationRepository,
 } from './modules/bookings/hold-expiration.service';
 import { NodemailerMailerService } from './modules/notifications/mailer.service';
+import { NotificationsService } from './modules/notifications/notifications.service';
+import { PrismaPushSubscriptionsRepository } from './modules/notifications/push-subscriptions.repository';
+import { VapidWebPushTransport } from './modules/notifications/web-push.transport';
+import {
+  BOOKING_REMINDERS_INTERVAL_MS,
+  createBookingRemindersWorker,
+  ensureBookingRemindersJob,
+  type BookingRemindersJobData,
+} from './queues/booking-reminders.queue';
 import { createBullMqConnectionOptions, QUEUE_NAMES } from './queues/bullmq.connection';
-import { createEmailWorker } from './queues/email.queue';
+import { BullMqEmailQueueDispatcher, createEmailWorker } from './queues/email.queue';
 import {
   createHoldExpirationWorker,
   ensureHoldExpirationSweepJob,
@@ -23,10 +36,28 @@ async function startWorker(): Promise<void> {
   const connection = createBullMqConnectionOptions(env.REDIS_URL);
 
   const mailer = new NodemailerMailerService();
+  const emailQueueDispatcher = new BullMqEmailQueueDispatcher(connection);
+  const notificationsService = new NotificationsService(
+    new PrismaPushSubscriptionsRepository(),
+    new VapidWebPushTransport({
+      publicKey: env.VAPID_PUBLIC_KEY,
+      privateKey: env.VAPID_PRIVATE_KEY,
+      subject: env.VAPID_SUBJECT,
+    }),
+    logger,
+  );
   const holdExpirationService = new HoldExpirationService(
     new PrismaHoldExpirationRepository(),
     new RedisSlotLock(),
     new RedisAvailabilityCache(),
+  );
+  const bookingRemindersService = new BookingRemindersService(
+    new PrismaBookingRemindersRepository(),
+    emailQueueDispatcher,
+    notificationsService,
+    env.WEB_URL,
+    () => new Date(),
+    logger,
   );
 
   const expirationQueue = new Queue<HoldExpirationJobData>(QUEUE_NAMES.BOOKING_EXPIRATION, {
@@ -34,18 +65,25 @@ async function startWorker(): Promise<void> {
   });
   await ensureHoldExpirationSweepJob(expirationQueue);
 
+  const remindersQueue = new Queue<BookingRemindersJobData>(QUEUE_NAMES.BOOKING_REMINDERS, {
+    connection,
+  });
+  await ensureBookingRemindersJob(remindersQueue);
+
   const emailWorker = createEmailWorker(mailer, connection, logger);
   const holdExpirationWorker = createHoldExpirationWorker(
     holdExpirationService,
     connection,
     logger,
   );
+  const remindersWorker = createBookingRemindersWorker(bookingRemindersService, connection, logger);
 
   logger.info(
     {
       env: env.NODE_ENV,
-      queues: [QUEUE_NAMES.EMAILS, QUEUE_NAMES.BOOKING_EXPIRATION],
+      queues: [QUEUE_NAMES.EMAILS, QUEUE_NAMES.BOOKING_EXPIRATION, QUEUE_NAMES.BOOKING_REMINDERS],
       sweepIntervalMs: HOLD_EXPIRATION_SWEEP_INTERVAL_MS,
+      remindersIntervalMs: BOOKING_REMINDERS_INTERVAL_MS,
     },
     'Canchi BullMQ worker process started',
   );
@@ -61,7 +99,10 @@ async function startWorker(): Promise<void> {
       await Promise.allSettled([
         emailWorker.close(),
         holdExpirationWorker.close(),
+        remindersWorker.close(),
         expirationQueue.close(),
+        remindersQueue.close(),
+        emailQueueDispatcher.close(),
         closeRedisClient(),
         closeDatabasePool(),
       ]);
