@@ -1,10 +1,13 @@
 import type {
   AgendaBookingDto,
+  CancelRecurringSeriesResultDto,
   CourtDto,
   CreateCourtInput,
   CreateManualBookingInput,
   CreateOrganizationInput,
   CreatePricingRuleInput,
+  CreateRecurringSeriesInput,
+  CreateRecurringSeriesResultDto,
   CreateVenueInput,
   DeleteCourtResultDto,
   InviteVenueMemberInput,
@@ -13,6 +16,7 @@ import type {
   OrganizationDto,
   PricingRuleDto,
   PutOperatingHoursInput,
+  RecurringSeriesDto,
   ReleaseBlockResultDto,
   SettleBookingBalanceInput,
   SettleBookingBalanceResultDto,
@@ -298,6 +302,29 @@ export const b2bApi = {
   removeVenueMember(venueId: string, memberId: string): Promise<{ id: string; removed: true }> {
     return apiClient.delete<{ id: string; removed: true }>(
       `/venues/${encodeURIComponent(venueId)}/members/${encodeURIComponent(memberId)}`,
+    );
+  },
+
+  listRecurringSeries(venueId: string, signal?: AbortSignal): Promise<RecurringSeriesDto[]> {
+    return apiClient.get<RecurringSeriesDto[]>(
+      `/venues/${encodeURIComponent(venueId)}/recurring-series`,
+      { signal },
+    );
+  },
+
+  createRecurringSeries(
+    venueId: string,
+    input: CreateRecurringSeriesInput,
+  ): Promise<CreateRecurringSeriesResultDto> {
+    return apiClient.post<CreateRecurringSeriesResultDto>(
+      `/venues/${encodeURIComponent(venueId)}/recurring-series`,
+      input,
+    );
+  },
+
+  cancelRecurringSeries(seriesId: string): Promise<CancelRecurringSeriesResultDto> {
+    return apiClient.delete<CancelRecurringSeriesResultDto>(
+      `/recurring-series/${encodeURIComponent(seriesId)}`,
     );
   },
 };

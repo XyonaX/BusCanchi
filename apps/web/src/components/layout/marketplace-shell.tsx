@@ -1,6 +1,15 @@
 'use client';
 
-import { Building2, CalendarDays, LogIn, LogOut, Map as MapIcon, Search, User } from 'lucide-react';
+import {
+  Building2,
+  CalendarDays,
+  LogIn,
+  LogOut,
+  Map as MapIcon,
+  Search,
+  User,
+  Users,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -61,6 +70,20 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
                 </Link>
               );
             })}
+            <Link
+              href="/partidos-abiertos"
+              aria-current={isNavPathActive(pathname, '/partidos-abiertos') ? 'page' : undefined}
+              className={cn(
+                'inline-flex min-h-11 items-center gap-2 rounded-md px-3.5 text-sm font-semibold transition-colors duration-150',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
+                isNavPathActive(pathname, '/partidos-abiertos')
+                  ? 'bg-brand-primary-soft text-brand-primary-text'
+                  : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary',
+              )}
+            >
+              <Users className="h-5 w-5" aria-hidden="true" />
+              <span>Partidos</span>
+            </Link>
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
