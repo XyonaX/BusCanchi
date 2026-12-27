@@ -24,6 +24,7 @@ const NON_CACHEABLE_PREFIXES = [
   '/admin',
   '/gestion',
   '/reservas/retorno',
+  '/perfil',
 ];
 
 function isSensitiveOrApiPath(pathname) {
@@ -216,4 +217,137 @@ self.addEventListener('message', (event) => {
       }),
     );
   }
+});
+
+function sanitizeNotificationUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '/mis-reservas';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '/mis-reservas';
+  }
+  try {
+    const parsed = new URL(trimmed, self.location.origin);
+    if (
+      parsed.origin !== self.location.origin ||
+      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+    ) {
+      return '/mis-reservas';
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '/mis-reservas';
+  }
+}
+
+function parsePushPayload(data) {
+  if (!data) return {};
+  try {
+    const json = data.json();
+    if (json && typeof json === 'object') {
+      return json;
+    }
+  } catch {
+    // Fall back to plain text payload below
+  }
+  try {
+    const text = data.text();
+    if (typeof text === 'string' && text.trim().length > 0) {
+      return { body: text.trim() };
+    }
+  } catch {
+    // Ignore unreadable push payload
+  }
+  return {};
+}
+
+self.addEventListener('push', (event) => {
+  const payload = parsePushPayload(event.data);
+  const title =
+    typeof payload.title === 'string' && payload.title.trim().length > 0
+      ? payload.title.trim()
+      : 'Canchi';
+  const body =
+    typeof payload.body === 'string' && payload.body.trim().length > 0
+      ? payload.body.trim()
+      : 'Tenés una actualización sobre tu reserva.';
+  const targetUrl = sanitizeNotificationUrl(payload.url);
+  const kind = typeof payload.kind === 'string' && payload.kind.trim() ? payload.kind.trim() : null;
+  const tag =
+    typeof payload.tag === 'string' && payload.tag.trim().length > 0
+      ? payload.tag.trim()
+      : `canchi-${kind || 'notification'}`;
+  const bookingId =
+    typeof payload.bookingId === 'string' && payload.bookingId.trim()
+      ? payload.bookingId.trim()
+      : null;
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-192x192.png',
+      tag,
+      data: {
+        url: targetUrl,
+        kind,
+        bookingId,
+      },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  const targetPath = sanitizeNotificationUrl(event.notification?.data?.url);
+  const targetParsed = new URL(targetPath, self.location.origin);
+  const targetUrl = targetParsed.href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      const sameOriginClients = clients.filter((client) => {
+        if (!client || typeof client.url !== 'string') return false;
+        try {
+          return new URL(client.url).origin === self.location.origin;
+        } catch {
+          return false;
+        }
+      });
+
+      const exactClient = sameOriginClients.find((client) => {
+        try {
+          const clientUrl = new URL(client.url);
+          return (
+            clientUrl.href === targetUrl ||
+            (clientUrl.pathname === targetParsed.pathname &&
+              clientUrl.search === targetParsed.search)
+          );
+        } catch {
+          return false;
+        }
+      });
+
+      if (exactClient && typeof exactClient.focus === 'function') {
+        return exactClient.focus();
+      }
+
+      const navigableClient = sameOriginClients.find(
+        (client) => typeof client.navigate === 'function',
+      );
+      if (navigableClient) {
+        try {
+          const navigated = await navigableClient.navigate(targetUrl);
+          const clientToFocus = navigated || navigableClient;
+          if (typeof clientToFocus.focus === 'function') {
+            return clientToFocus.focus();
+          }
+          return undefined;
+        } catch {
+          // Fall back to opening a new window if navigation fails
+        }
+      }
+
+      return self.clients.openWindow(targetUrl);
+    }),
+  );
 });
