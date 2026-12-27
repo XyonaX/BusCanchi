@@ -100,3 +100,36 @@ export const PaymentMethod = {
 } as const;
 export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
 export const paymentMethodSchema = z.nativeEnum(PaymentMethod);
+
+export const BookingSeriesStatus = {
+  ACTIVE: 'ACTIVE',
+  CANCELLED: 'CANCELLED',
+} as const;
+export type BookingSeriesStatus = (typeof BookingSeriesStatus)[keyof typeof BookingSeriesStatus];
+export const bookingSeriesStatusSchema = z.nativeEnum(BookingSeriesStatus);
+
+export const OpenMatchStatus = {
+  OPEN: 'OPEN',
+  FULL: 'FULL',
+  CANCELLED: 'CANCELLED',
+  COMPLETED: 'COMPLETED',
+} as const;
+export type OpenMatchStatus = (typeof OpenMatchStatus)[keyof typeof OpenMatchStatus];
+export const openMatchStatusSchema = z.nativeEnum(OpenMatchStatus);
+
+export const SkillLevel = {
+  BEGINNER: 'BEGINNER',
+  INTERMEDIATE: 'INTERMEDIATE',
+  ADVANCED: 'ADVANCED',
+  OPEN: 'OPEN',
+} as const;
+export type SkillLevel = (typeof SkillLevel)[keyof typeof SkillLevel];
+export const skillLevelSchema = z.nativeEnum(SkillLevel);
+
+export const OpenMatchParticipantStatus = {
+  JOINED: 'JOINED',
+  LEFT: 'LEFT',
+} as const;
+export type OpenMatchParticipantStatus =
+  (typeof OpenMatchParticipantStatus)[keyof typeof OpenMatchParticipantStatus];
+export const openMatchParticipantStatusSchema = z.nativeEnum(OpenMatchParticipantStatus);
