@@ -62,6 +62,18 @@ const envSchema = z
     ),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     SUPABASE_STORAGE_BUCKET: z.string().min(1).default('canchi-media'),
+    VAPID_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+    VAPID_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+    VAPID_SUBJECT: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine(
+          (value) => value.startsWith('mailto:') || value.startsWith('https://'),
+          'VAPID_SUBJECT must start with mailto: or https://',
+        )
+        .optional(),
+    ),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV === 'production') {
@@ -134,6 +146,9 @@ const envSchema = z
       SUPABASE_URL: val.SUPABASE_URL || undefined,
       SUPABASE_SERVICE_ROLE_KEY: val.SUPABASE_SERVICE_ROLE_KEY || undefined,
       SUPABASE_STORAGE_BUCKET: val.SUPABASE_STORAGE_BUCKET,
+      VAPID_PUBLIC_KEY: val.VAPID_PUBLIC_KEY || undefined,
+      VAPID_PRIVATE_KEY: val.VAPID_PRIVATE_KEY || undefined,
+      VAPID_SUBJECT: val.VAPID_SUBJECT ?? 'mailto:no-reply@canchi.local',
     };
   });
 

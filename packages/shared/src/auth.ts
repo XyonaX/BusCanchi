@@ -83,6 +83,39 @@ export const googleAuthBodySchema = z.object({
 
 export type GoogleAuthBodyInput = z.output<typeof googleAuthBodySchema>;
 
+export const updateProfileSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, 'Full name must be at least 2 characters')
+      .max(120, 'Full name must not exceed 120 characters')
+      .optional(),
+    phone: z
+      .preprocess(
+        (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+        z
+          .string()
+          .trim()
+          .min(6, 'Phone must be at least 6 characters')
+          .max(30, 'Phone must not exceed 30 characters')
+          .nullable(),
+      )
+      .optional(),
+    emailNotifications: z.boolean().optional(),
+    pushNotifications: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.fullName !== undefined ||
+      data.phone !== undefined ||
+      data.emailNotifications !== undefined ||
+      data.pushNotifications !== undefined,
+    'At least one profile field must be provided',
+  );
+
+export type UpdateProfileInput = z.output<typeof updateProfileSchema>;
+
 export interface PublicUserDto {
   id: string;
   email: string;
@@ -90,6 +123,8 @@ export interface PublicUserDto {
   phone: string | null;
   platformRole: PlatformRole;
   emailVerified: boolean;
+  emailNotifications?: boolean;
+  pushNotifications?: boolean;
   createdAt: string;
 }
 

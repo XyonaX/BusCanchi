@@ -57,6 +57,11 @@ import {
 } from './modules/payments/payment-gateway';
 import { createPaymentsController } from './modules/payments/payments.controller';
 import { PrismaPaymentsRepository } from './modules/payments/payments.repository';
+import { createNotificationsController } from './modules/notifications/notifications.controller';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes';
+import { NotificationsService } from './modules/notifications/notifications.service';
+import { PrismaPushSubscriptionsRepository } from './modules/notifications/push-subscriptions.repository';
+import { VapidWebPushTransport } from './modules/notifications/web-push.transport';
 import {
   createMercadoPagoWebhookRouter,
   createPaymentsRouter,
@@ -140,6 +145,7 @@ export interface CreateAppOptions {
   receiptsService?: ReceiptsService | false;
   receiptStorage?: ReceiptStorage;
   paymentsService?: PaymentsService | false;
+  notificationsService?: NotificationsService | false;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
@@ -230,7 +236,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.membersService !== false ||
     options.kpisService !== false ||
     options.receiptsService !== false ||
-    options.paymentsService !== false;
+    options.paymentsService !== false ||
+    options.notificationsService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -378,6 +385,24 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const paymentsController = createPaymentsController(activePaymentsService);
       app.use('/v1/payments', createPaymentsRouter(paymentsController));
       app.use('/v1/webhooks/mercadopago', createMercadoPagoWebhookRouter(paymentsController));
+    }
+
+    if (options.notificationsService !== false) {
+      const activeNotificationsService =
+        options.notificationsService ??
+        new NotificationsService(
+          new PrismaPushSubscriptionsRepository(),
+          new VapidWebPushTransport({
+            publicKey: env.VAPID_PUBLIC_KEY,
+            privateKey: env.VAPID_PRIVATE_KEY,
+            subject: env.VAPID_SUBJECT,
+          }),
+          appLogger,
+        );
+      app.use(
+        '/v1/notifications',
+        createNotificationsRouter(createNotificationsController(activeNotificationsService)),
+      );
     }
 
     // Mount B2B agenda/manual booking routes BEFORE public /:slug so they are never shadowed.

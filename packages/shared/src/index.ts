@@ -12,3 +12,4 @@ export * from './admin-and-members';
 export * from './kpis';
 export * from './payments';
 export * from './venue-photos';
+export * from './notifications';

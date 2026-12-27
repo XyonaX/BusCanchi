@@ -5,6 +5,7 @@ import {
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
+  updateProfileSchema,
   verifyEmailSchema,
 } from '@canchi/shared';
 import { Router, type RequestHandler } from 'express';
@@ -62,6 +63,7 @@ export function createAuthRouter(controller: AuthController): Router {
     controller.googleIdTokenLogin,
   );
   router.get('/me', requireAuth, controller.me);
+  router.patch('/me', requireAuth, validateBody(updateProfileSchema), controller.updateMe);
 
   return router;
 }
