@@ -35,6 +35,8 @@ export function HomeHero() {
         alt="Jugador en cancha de pádel iluminada por la noche en Buenos Aires"
         fill
         priority
+        fetchPriority="high"
+        quality={80}
         sizes="100vw"
         className="pointer-events-none object-cover object-[72%_center] md:object-center"
       />

@@ -5,12 +5,22 @@ import { sendData } from '../../shared/pagination/pagination';
 import type { AvailabilityService } from './availability.service';
 
 export interface AvailabilityController {
+  getSitemapVenues: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   getVenueBySlug: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   getVenueAvailability: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 export function createAvailabilityController(service: AvailabilityService): AvailabilityController {
   return {
+    async getSitemapVenues(_req, res, next) {
+      try {
+        const venues = await service.listSitemapVenues();
+        sendData(res, venues);
+      } catch (err) {
+        next(err);
+      }
+    },
+
     async getVenueBySlug(req, res, next) {
       try {
         const { slug } = getValidatedParams<VenueSlugParams>(req);
