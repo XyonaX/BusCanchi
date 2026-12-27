@@ -44,15 +44,18 @@ export class AvailabilityService {
   private readonly repo: AvailabilityRepository;
   private readonly cache: AvailabilityCache;
   private readonly nowProvider: () => Date;
+  private readonly photoUrlResolver: (keyOrUrl: string) => string;
 
   constructor(
     repo: AvailabilityRepository,
     cache: AvailabilityCache,
     nowProvider: () => Date = () => new Date(),
+    photoUrlResolver: (keyOrUrl: string) => string = (value) => value,
   ) {
     this.repo = repo;
     this.cache = cache;
     this.nowProvider = nowProvider;
+    this.photoUrlResolver = photoUrlResolver;
   }
 
   async getPublicVenueBySlug(slug: string): Promise<PublicVenueDetailDto> {
@@ -60,7 +63,15 @@ export class AvailabilityService {
     if (!venue) {
       throw AppError.notFound('Venue not found', 'venue_not_found');
     }
-    return venue;
+    return {
+      ...venue,
+      photos: venue.photos.map((photo) => ({
+        ...photo,
+        thumbUrl: this.photoUrlResolver(photo.thumbUrl),
+        cardUrl: this.photoUrlResolver(photo.cardUrl),
+        fullUrl: this.photoUrlResolver(photo.fullUrl),
+      })),
+    };
   }
 
   async getVenueAvailability(

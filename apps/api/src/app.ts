@@ -77,7 +77,11 @@ import {
 import { PricingService } from './modules/pricing/pricing.service';
 import { PriceQuoteService } from './modules/pricing/price-quote.service';
 import { PrismaPricingRulesRepository } from './modules/pricing/pricing-rules.repository';
-import { LocalDiskReceiptStorage, type ReceiptStorage } from './modules/receipts/receipt-storage';
+import {
+  LocalDiskReceiptStorage,
+  ObjectStorageReceiptStorage,
+  type ReceiptStorage,
+} from './modules/receipts/receipt-storage';
 import { createReceiptsController } from './modules/receipts/receipts.controller';
 import { PrismaReceiptsRepository } from './modules/receipts/receipts.repository';
 import { createReceiptsRouter } from './modules/receipts/receipts.routes';
@@ -95,8 +99,8 @@ import { PrismaVenuePhotosRepository } from './modules/venues/venue-photos.repos
 import { createVenuePhotosRouter } from './modules/venues/venue-photos.routes';
 import { VenuePhotosService } from './modules/venues/venue-photos.service';
 import {
-  InMemoryObjectStorage,
-  SupabaseObjectStorage,
+  createObjectStorageFromEnv,
+  resolvePublicAssetUrl,
   type ObjectStorage,
 } from './shared/storage/object-storage';
 import {
@@ -218,9 +222,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
     app.use('/v1/auth', createAuthRouter(createAuthController(activeAuthService)));
   }
 
+  const envStorage = options.objectStorage
+    ? { storage: options.objectStorage, isRemote: false }
+    : createObjectStorageFromEnv(env);
+  const activeObjectStorage = envStorage.storage;
+  const resolvePhotoUrl = (value: string): string =>
+    resolvePublicAssetUrl(activeObjectStorage, value) ?? value;
+  const resolveNullablePhotoUrl = (value: string | null): string | null =>
+    resolvePublicAssetUrl(activeObjectStorage, value);
+
   if (options.searchService !== false) {
     const activeSearchService =
-      options.searchService ?? new SearchService(new PrismaSearchRepository());
+      options.searchService ??
+      new SearchService(new PrismaSearchRepository(), resolveNullablePhotoUrl);
     app.use('/v1/search', createSearchRouter(createSearchController(activeSearchService)));
   }
 
@@ -278,15 +292,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
 
     if (options.venuePhotosService !== false) {
-      const activeObjectStorage =
-        options.objectStorage ??
-        (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
-          ? new SupabaseObjectStorage({
-              supabaseUrl: env.SUPABASE_URL,
-              serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
-              bucket: env.SUPABASE_STORAGE_BUCKET,
-            })
-          : new InMemoryObjectStorage());
       const activeVenuePhotosService =
         options.venuePhotosService ??
         new VenuePhotosService(
@@ -355,7 +360,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }
 
     if (options.receiptsService !== false) {
-      const activeReceiptStorage = options.receiptStorage ?? new LocalDiskReceiptStorage();
+      const activeReceiptStorage =
+        options.receiptStorage ??
+        (envStorage.isRemote
+          ? new ObjectStorageReceiptStorage(activeObjectStorage)
+          : new LocalDiskReceiptStorage());
       const activeReceiptsService =
         options.receiptsService ??
         new ReceiptsService(new PrismaReceiptsRepository(), activeReceiptStorage, activeRbacRepo);
@@ -448,7 +457,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
     if (options.availabilityService !== false) {
       const activeAvailabilityService =
         options.availabilityService ??
-        new AvailabilityService(new PrismaAvailabilityRepository(), activeAvailabilityCache);
+        new AvailabilityService(
+          new PrismaAvailabilityRepository(),
+          activeAvailabilityCache,
+          () => new Date(),
+          resolvePhotoUrl,
+        );
       app.use(
         '/v1/venues',
         createAvailabilityRouter(createAvailabilityController(activeAvailabilityService)),

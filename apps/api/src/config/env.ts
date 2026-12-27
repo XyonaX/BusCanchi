@@ -62,6 +62,35 @@ const envSchema = z
     ),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     SUPABASE_STORAGE_BUCKET: z.string().min(1).default('canchi-media'),
+    S3_ENDPOINT: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .url()
+        .refine(
+          (value) => value.startsWith('http://') || value.startsWith('https://'),
+          'S3_ENDPOINT must use http:// or https://',
+        )
+        .optional(),
+    ),
+    S3_PUBLIC_BASE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .url()
+        .refine(
+          (value) => value.startsWith('http://') || value.startsWith('https://'),
+          'S3_PUBLIC_BASE_URL must use http:// or https://',
+        )
+        .optional(),
+    ),
+    S3_REGION: z.preprocess(emptyToUndefined, z.string().min(1).default('sa-east-1')),
+    S3_BUCKET_NAME: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    S3_FORCE_PATH_STYLE: z
+      .preprocess(emptyToUndefined, z.enum(['true', 'false']).optional())
+      .transform((value) => value === 'true'),
     VAPID_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
     VAPID_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
     VAPID_SUBJECT: z.preprocess(
@@ -76,6 +105,14 @@ const envSchema = z
     ),
   })
   .superRefine((val, ctx) => {
+    if (Boolean(val.S3_ACCESS_KEY_ID) !== Boolean(val.S3_SECRET_ACCESS_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_ACCESS_KEY_ID'],
+        message: 'Both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be provided together',
+      });
+    }
+
     if (val.NODE_ENV === 'production') {
       if (!val.DATABASE_URL) {
         ctx.addIssue({
@@ -96,6 +133,20 @@ const envSchema = z
           code: 'custom',
           path: ['JWT_ACCESS_SECRET'],
           message: 'JWT_ACCESS_SECRET must be at least 32 characters in production',
+        });
+      }
+      if (val.S3_ENDPOINT && !val.S3_ENDPOINT.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['S3_ENDPOINT'],
+          message: 'S3_ENDPOINT must use https:// in production',
+        });
+      }
+      if (val.S3_PUBLIC_BASE_URL && !val.S3_PUBLIC_BASE_URL.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['S3_PUBLIC_BASE_URL'],
+          message: 'S3_PUBLIC_BASE_URL must use https:// in production',
         });
       }
     }
@@ -146,6 +197,13 @@ const envSchema = z
       SUPABASE_URL: val.SUPABASE_URL || undefined,
       SUPABASE_SERVICE_ROLE_KEY: val.SUPABASE_SERVICE_ROLE_KEY || undefined,
       SUPABASE_STORAGE_BUCKET: val.SUPABASE_STORAGE_BUCKET,
+      S3_ENDPOINT: val.S3_ENDPOINT || undefined,
+      S3_PUBLIC_BASE_URL: val.S3_PUBLIC_BASE_URL || undefined,
+      S3_REGION: val.S3_REGION,
+      S3_BUCKET_NAME: val.S3_BUCKET_NAME || undefined,
+      S3_ACCESS_KEY_ID: val.S3_ACCESS_KEY_ID || undefined,
+      S3_SECRET_ACCESS_KEY: val.S3_SECRET_ACCESS_KEY || undefined,
+      S3_FORCE_PATH_STYLE: val.S3_FORCE_PATH_STYLE,
       VAPID_PUBLIC_KEY: val.VAPID_PUBLIC_KEY || undefined,
       VAPID_PRIVATE_KEY: val.VAPID_PRIVATE_KEY || undefined,
       VAPID_SUBJECT: val.VAPID_SUBJECT ?? 'mailto:no-reply@canchi.local',

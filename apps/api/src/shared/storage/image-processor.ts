@@ -2,6 +2,16 @@ import type { AllowedImageMimeType } from '@canchi/shared';
 import sharp from 'sharp';
 import { AppError } from '../errors/app-error';
 
+export const IMAGE_MAX_INPUT_PIXELS = 4096 * 4096;
+
+export const VENUE_IMAGE_VARIANTS = {
+  thumb: { width: 320, height: 240, fit: 'cover' as const, quality: 75 },
+  card: { width: 800, height: 500, fit: 'cover' as const, quality: 80 },
+  full: { width: 1600, height: 1200, fit: 'inside' as const, quality: 82 },
+} as const;
+
+const ALLOWED_SHARP_FORMATS = new Set(['jpeg', 'png', 'webp']);
+
 /**
  * Validates actual file content by inspecting magic bytes (OWASP file upload defense).
  * Never trusts client-provided `Content-Type` header or filename extension.
@@ -42,11 +52,36 @@ export interface ProcessedImageVariants {
   thumb: Buffer;
   card: Buffer;
   full: Buffer;
+  originalBytes: number;
+  variantBytes: {
+    thumb: number;
+    card: number;
+    full: number;
+  };
+  averageSavingsRatio: number;
+}
+
+async function encodeWebpVariant(
+  buffer: Buffer,
+  spec: { width: number; height: number; fit: 'cover' | 'inside'; quality: number },
+): Promise<Buffer> {
+  // `.rotate()` applies EXIF orientation before sharp strips EXIF/XMP/IPTC metadata by default.
+  return sharp(buffer, { limitInputPixels: IMAGE_MAX_INPUT_PIXELS, failOn: 'error' })
+    .rotate()
+    .resize({
+      width: spec.width,
+      height: spec.height,
+      fit: spec.fit,
+      withoutEnlargement: true,
+    })
+    .webp({ quality: spec.quality, effort: 4, smartSubsample: true })
+    .toBuffer();
 }
 
 /**
- * Validates magic bytes, strips EXIF/metadata (sharp default), auto-rotates,
- * and encodes 3 optimized WebP variants (`thumb`, `card`, `full`).
+ * Validates magic bytes and decoded image metadata, enforces max pixel bounds,
+ * strips EXIF/metadata (sharp default), auto-rotates, and encodes 3 optimized WebP
+ * variants (`thumb`, `card`, `full`).
  */
 export async function processVenueImageVariants(buffer: Buffer): Promise<ProcessedImageVariants> {
   const detectedMime = detectImageMimeFromMagicBytes(buffer);
@@ -59,26 +94,50 @@ export async function processVenueImageVariants(buffer: Buffer): Promise<Process
   }
 
   try {
+    const metadata = await sharp(buffer, {
+      limitInputPixels: IMAGE_MAX_INPUT_PIXELS,
+      failOn: 'error',
+    }).metadata();
+
+    if (
+      !metadata.format ||
+      !ALLOWED_SHARP_FORMATS.has(metadata.format) ||
+      !metadata.width ||
+      metadata.width <= 0 ||
+      !metadata.height ||
+      metadata.height <= 0
+    ) {
+      throw new Error('Invalid image metadata');
+    }
+
     const [thumb, card, full] = await Promise.all([
-      sharp(buffer)
-        .rotate()
-        .resize({ width: 320, height: 240, fit: 'cover', withoutEnlargement: true })
-        .webp({ quality: 78 })
-        .toBuffer(),
-      sharp(buffer)
-        .rotate()
-        .resize({ width: 800, height: 500, fit: 'cover', withoutEnlargement: true })
-        .webp({ quality: 82 })
-        .toBuffer(),
-      sharp(buffer)
-        .rotate()
-        .resize({ width: 1600, height: 1200, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 84 })
-        .toBuffer(),
+      encodeWebpVariant(buffer, VENUE_IMAGE_VARIANTS.thumb),
+      encodeWebpVariant(buffer, VENUE_IMAGE_VARIANTS.card),
+      encodeWebpVariant(buffer, VENUE_IMAGE_VARIANTS.full),
     ]);
 
-    return { thumb, card, full };
+    const originalBytes = buffer.byteLength;
+    const avgVariantBytes = (thumb.byteLength + card.byteLength + full.byteLength) / 3;
+    const averageSavingsRatio =
+      originalBytes > 0 ? Math.max(0, (originalBytes - avgVariantBytes) / originalBytes) : 0;
+
+    return {
+      thumb,
+      card,
+      full,
+      originalBytes,
+      variantBytes: {
+        thumb: thumb.byteLength,
+        card: card.byteLength,
+        full: full.byteLength,
+      },
+      averageSavingsRatio,
+    };
   } catch {
-    throw AppError.badRequest('Corrupted or unreadable image file.', undefined, 'corrupted_image');
+    throw AppError.badRequest(
+      'Corrupted, oversized, or unreadable image file.',
+      undefined,
+      'corrupted_image',
+    );
   }
 }

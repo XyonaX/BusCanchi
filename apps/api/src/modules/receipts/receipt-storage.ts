@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { ObjectStorage } from '../../shared/storage/object-storage';
 
 export interface ReceiptStorage {
   putPdf(key: string, data: Buffer): Promise<void>;
@@ -64,5 +65,39 @@ export class LocalDiskReceiptStorage implements ReceiptStorage {
     } catch {
       return null;
     }
+  }
+}
+
+/**
+ * Stores generated PDF receipts privately in the configured ObjectStorage (S3/MinIO or Supabase).
+ */
+export class ObjectStorageReceiptStorage implements ReceiptStorage {
+  private readonly storage: ObjectStorage;
+  private readonly prefix: string;
+
+  constructor(storage: ObjectStorage, prefix = 'receipts') {
+    if (typeof storage.getObject !== 'function') {
+      throw new Error('ObjectStorage implementation must support getObject for receipts');
+    }
+    this.storage = storage;
+    this.prefix = prefix.replace(/^\/+|\/+$/g, '') || 'receipts';
+  }
+
+  private resolveKey(key: string): string {
+    const safeName = path.basename(key).replace(/[^a-zA-Z0-9._-]/g, '_');
+    return `${this.prefix}/${safeName}`;
+  }
+
+  async putPdf(key: string, data: Buffer): Promise<void> {
+    await this.storage.uploadObject({
+      key: this.resolveKey(key),
+      body: data,
+      contentType: 'application/pdf',
+      cacheControl: 'private, max-age=3600',
+    });
+  }
+
+  async getPdf(key: string): Promise<Buffer | null> {
+    return this.storage.getObject!(this.resolveKey(key));
   }
 }
