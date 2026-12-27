@@ -2,6 +2,7 @@ import { createApp } from './app';
 import { closeDatabasePool } from './config/database';
 import { env } from './config/env';
 import { logger } from './config/logger';
+import { closePrismaClient, getPrismaReplicaCount } from './config/prisma';
 import { closeRedisClient } from './config/redis';
 
 const app = createApp({
@@ -9,7 +10,10 @@ const app = createApp({
 });
 
 const server = app.listen(env.API_PORT, () => {
-  logger.info({ port: env.API_PORT, env: env.NODE_ENV }, 'Canchi API server listening');
+  logger.info(
+    { port: env.API_PORT, env: env.NODE_ENV, readReplicaCount: getPrismaReplicaCount() },
+    'Canchi API server listening',
+  );
 });
 
 let shuttingDown = false;
@@ -22,7 +26,7 @@ async function shutdown(signal: string): Promise<void> {
 
   server.close(async () => {
     try {
-      await Promise.allSettled([closeDatabasePool(), closeRedisClient()]);
+      await Promise.allSettled([closePrismaClient(), closeDatabasePool(), closeRedisClient()]);
       logger.info('Database and Redis connections closed');
       process.exit(0);
     } catch (err) {

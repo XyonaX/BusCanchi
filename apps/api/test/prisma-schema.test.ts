@@ -24,6 +24,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { seedDatabase } from '../prisma/seed';
 import { createApp } from '../src/app';
 import { closePrismaClient, getPrismaClient } from '../src/config/prisma';
+import { InMemoryKpisCache } from '../src/modules/kpis/kpis.cache';
+import { PrismaKpisRepository } from '../src/modules/kpis/kpis.repository';
+import { KpisService } from '../src/modules/kpis/kpis.service';
+import {
+  KpisRollupService,
+  PrismaKpisRollupRepository,
+} from '../src/modules/kpis/kpis-rollup.service';
 
 const runDbTests = process.env.CI === 'true' || process.env.TEST_WITH_POSTGIS === 'true';
 
@@ -89,6 +96,21 @@ describe('Prisma 6 schema, enum parity & PostGIS migration contract (BE-004)', (
     expect(sql).toContain('ALTER TABLE "Booking" ADD COLUMN "seriesId" UUID');
     expect(sql).toContain('CREATE UNIQUE INDEX "OpenMatch_bookingId_key"');
     expect(sql).toContain('CREATE UNIQUE INDEX "OpenMatchParticipant_openMatchId_userId_key"');
+  });
+
+  it('defines VenueDailyStats rollup migration table, unique key, and lookup indexes (BE-042)', () => {
+    const rollupPath = path.resolve(
+      __dirname,
+      '../prisma/migrations/20261227180000_venue_daily_stats_rollup/migration.sql',
+    );
+    const sql = fs.readFileSync(rollupPath, 'utf-8');
+
+    expect(sql).toContain('CREATE TABLE "VenueDailyStats"');
+    expect(sql).toContain('CREATE UNIQUE INDEX "VenueDailyStats_courtId_statDate_key"');
+    expect(sql).toContain('CREATE INDEX "VenueDailyStats_venueId_statDate_idx"');
+    expect(sql).toContain('CREATE INDEX "VenueDailyStats_venueId_sport_statDate_idx"');
+    expect(sql).toContain('CREATE INDEX "VenueDailyStats_statDate_idx"');
+    expect(sql).toContain('VenueDailyStats_dayOfWeek_check');
   });
 
   it('includes postgis, btree_gist, GIST index, and booking_no_overlap_active EXCLUDE constraint in initial migration', () => {
@@ -249,6 +271,80 @@ describe.runIf(runDbTests)(
         },
       });
       expect(rebooked.code).toBe('CAN-TEST-4');
+    });
+
+    it('runs VenueDailyStats rollup idempotently and answers 365-day KPI overview in < 100ms (BE-042)', async () => {
+      const prisma = getPrismaClient();
+      const venue = await prisma.venue.findFirstOrThrow({
+        where: { slug: 'el-galpon-palermo' },
+        include: { courts: { where: { isActive: true } } },
+      });
+      const admin = await prisma.user.findFirstOrThrow({
+        where: { platformRole: PrismaPlatformRole.PLATFORM_ADMIN },
+      });
+
+      const rollupRepo = new PrismaKpisRollupRepository(prisma);
+      const fixedNow = new Date('2027-01-10T04:00:00.000Z'); // 01:00 ART
+      const rollupService = new KpisRollupService(rollupRepo, undefined, () => fixedNow);
+
+      const first = await rollupService.rollupDateRange({
+        fromDate: '2026-01-10',
+        toDate: '2027-01-09',
+        venueIds: [venue.id],
+      });
+      const second = await rollupService.rollupDateRange({
+        fromDate: '2026-01-10',
+        toDate: '2027-01-09',
+        venueIds: [venue.id],
+      });
+
+      expect(first.daysProcessed).toBe(365);
+      expect(second.rowsUpserted).toBe(first.rowsUpserted);
+
+      const storedCount = await prisma.venueDailyStats.count({
+        where: {
+          venueId: venue.id,
+          statDate: {
+            gte: new Date('2026-01-10T00:00:00.000Z'),
+            lte: new Date('2027-01-09T00:00:00.000Z'),
+          },
+        },
+      });
+      expect(storedCount).toBe(365 * venue.courts.length);
+
+      const kpisService = new KpisService(
+        new PrismaKpisRepository(prisma),
+        new InMemoryKpisCache(() => fixedNow.getTime()),
+        () => fixedNow,
+      );
+
+      // Warm connection once, then measure 365-day KPI overview query
+      await kpisService.getOverview(admin.id, PrismaPlatformRole.PLATFORM_ADMIN, {
+        venueId: venue.id,
+        from: '2026-01-10',
+        to: '2027-01-09',
+      });
+
+      const freshKpisService = new KpisService(
+        new PrismaKpisRepository(prisma),
+        new InMemoryKpisCache(() => fixedNow.getTime()),
+        () => fixedNow,
+      );
+      const startMs = performance.now();
+      const overview = await freshKpisService.getOverview(
+        admin.id,
+        PrismaPlatformRole.PLATFORM_ADMIN,
+        {
+          venueId: venue.id,
+          from: '2026-01-10',
+          to: '2027-01-09',
+        },
+      );
+      const durationMs = performance.now() - startMs;
+
+      expect(overview.scope.from).toBe('2026-01-10');
+      expect(overview.scope.to).toBe('2027-01-09');
+      expect(durationMs).toBeLessThan(100);
     });
   },
 );

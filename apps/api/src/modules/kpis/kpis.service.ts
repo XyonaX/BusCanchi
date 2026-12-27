@@ -3,7 +3,6 @@ import {
   ARGENTINA_TIMEZONE,
   BookingSource,
   BookingStatus,
-  timeToMinutes,
   type CourtRankingItemDto,
   type KpisCourtsRankingDto,
   type KpisExportQuery,
@@ -21,8 +20,26 @@ import {
   createKpisCsvStream,
   generateKpisReportPdf,
 } from './kpis-export.generator';
+import {
+  courtAvailableMinutesForDay,
+  EXCLUDED_TOTAL_STATUSES,
+  getArgentinaDayBoundsUtc,
+  getArgentinaDayOfWeek,
+  getDateList,
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+  REVENUE_STATUSES,
+  roundPercent,
+  shiftIsoDate,
+  type VenueDailyStatRecord,
+} from './kpis-metrics';
 import { KPIS_CACHE_TTL_SECONDS, type KpisCache } from './kpis.cache';
-import type { KpiCourtRecord, KpisDataset, KpisRepository } from './kpis.repository';
+import type {
+  KpiBookingRecord,
+  KpiCourtRecord,
+  KpiPaymentRecord,
+  KpisRepository,
+} from './kpis.repository';
 
 export type KpisExportResult =
   | {
@@ -38,43 +55,13 @@ export type KpisExportResult =
       buffer: Buffer;
     };
 
-const MS_PER_DAY = 86_400_000;
-const MS_PER_MINUTE = 60_000;
-
-const REVENUE_STATUSES = new Set<BookingStatus>([
-  BookingStatus.CONFIRMED,
-  BookingStatus.CHECKED_IN,
-  BookingStatus.COMPLETED,
-]);
-
-const EXCLUDED_TOTAL_STATUSES = new Set<BookingStatus>([
-  BookingStatus.EXPIRED,
-  BookingStatus.PENDING_PAYMENT,
-]);
-
-function roundPercent(numerator: number, denominator: number): number {
-  if (denominator <= 0) return 0;
-  return Math.round((numerator / denominator) * 10_000) / 100;
-}
-
-function getDateList(from: string, to: string): string[] {
-  const dates: string[] = [];
-  let cursor = Date.parse(`${from}T12:00:00-03:00`);
-  const end = Date.parse(`${to}T12:00:00-03:00`);
-  while (cursor <= end) {
-    dates.push(toArgentinaDateString(new Date(cursor)));
-    cursor += MS_PER_DAY;
-  }
-  return dates;
-}
-
-function courtAvailableMinutesForDay(court: KpiCourtRecord, dayOfWeek: number): number {
-  const hours = court.operatingHours.find((h) => h.dayOfWeek === dayOfWeek);
-  if (!hours || hours.isClosed) return 0;
-  const start = timeToMinutes(hours.openTime);
-  const rawEnd = timeToMinutes(hours.closeTime);
-  const end = hours.closesNextDay ? rawEnd + 1440 : rawEnd;
-  return Math.max(0, end - start);
+interface HybridKpisSource {
+  courts: KpiCourtRecord[];
+  dailyStats: VenueDailyStatRecord[];
+  coveredKeys: Set<string>;
+  uncoveredDates: string[];
+  liveBookings: KpiBookingRecord[];
+  livePayments: KpiPaymentRecord[];
 }
 
 function buildCacheKey(prefix: string, scope: KpisScopeDto): string {
@@ -129,24 +116,86 @@ export class KpisService {
     };
   }
 
-  private computeAvailableMinutesByCourt(
-    dataset: KpisDataset,
-    from: string,
-    to: string,
-  ): Map<string, number> {
-    const dates = getDateList(from, to);
-    const result = new Map<string, number>();
+  /**
+   * Uses pre-aggregated `VenueDailyStats` for closed historical days and falls back
+   * to live `Booking`/`Payment` rows exclusively for uncovered dates (e.g., today).
+   * If no rollups exist at all, runs the original single live dataset load for full compatibility.
+   */
+  private async loadHybridKpisSource(
+    scope: KpisScopeDto,
+    windowStart: Date,
+    windowEnd: Date,
+  ): Promise<HybridKpisSource> {
+    const todayAr = toArgentinaDateString(this.nowProvider());
+    const yesterdayAr = shiftIsoDate(todayAr, -1);
+    const sport = scope.sport ?? undefined;
 
-    for (const court of dataset.courts) {
-      let totalMin = 0;
-      for (const date of dates) {
-        const dayOfWeek = new Date(`${date}T12:00:00-03:00`).getUTCDay();
-        totalMin += courtAvailableMinutesForDay(court, dayOfWeek);
-      }
-      result.set(court.id, totalMin);
+    const rollupTo = scope.to < yesterdayAr ? scope.to : yesterdayAr;
+    const rawDailyStats =
+      scope.from <= rollupTo
+        ? await this.repo.loadDailyStats(scope.venueIds, scope.from, rollupTo, sport)
+        : [];
+
+    if (rawDailyStats.length === 0) {
+      const liveDataset = await this.repo.loadKpisDataset(
+        scope.venueIds,
+        windowStart,
+        windowEnd,
+        sport,
+      );
+      return {
+        courts: liveDataset.courts,
+        dailyStats: [],
+        coveredKeys: new Set<string>(),
+        uncoveredDates: getDateList(scope.from, scope.to),
+        liveBookings: liveDataset.bookings,
+        livePayments: liveDataset.payments,
+      };
     }
 
-    return result;
+    const courts = await this.repo.loadCourts(scope.venueIds, sport);
+    const activeCourtIds = new Set(courts.map((c) => c.id));
+    const dailyStats = rawDailyStats.filter((s) => activeCourtIds.has(s.courtId));
+    const coveredKeys = new Set(dailyStats.map((s) => `${s.courtId}:${s.statDate}`));
+
+    const allDates = getDateList(scope.from, scope.to);
+    const uncoveredDates = allDates.filter((date) =>
+      courts.some((court) => !coveredKeys.has(`${court.id}:${date}`)),
+    );
+
+    if (uncoveredDates.length === 0) {
+      return {
+        courts,
+        dailyStats,
+        coveredKeys,
+        uncoveredDates: [],
+        liveBookings: [],
+        livePayments: [],
+      };
+    }
+
+    const liveStart = getArgentinaDayBoundsUtc(uncoveredDates[0]!).start;
+    const liveEnd = getArgentinaDayBoundsUtc(uncoveredDates[uncoveredDates.length - 1]!).end;
+    const liveDataset = await this.repo.loadKpisDataset(scope.venueIds, liveStart, liveEnd, sport);
+
+    return {
+      courts,
+      dailyStats,
+      coveredKeys,
+      uncoveredDates,
+      liveBookings: liveDataset.bookings,
+      livePayments: liveDataset.payments,
+    };
+  }
+
+  private getUncoveredLiveBookings(source: HybridKpisSource, scope: KpisScopeDto) {
+    return source.liveBookings.filter((booking) => {
+      const bookingDate = toArgentinaDateString(booking.startsAt);
+      if (bookingDate < scope.from || bookingDate > scope.to) {
+        return source.dailyStats.length === 0;
+      }
+      return !source.coveredKeys.has(`${booking.courtId}:${bookingDate}`);
+    });
   }
 
   async getOverview(
@@ -159,16 +208,9 @@ export class KpisService {
     const cached = await this.cache.get<KpisOverviewDto>(cacheKey);
     if (cached) return cached;
 
-    const dataset = await this.repo.loadKpisDataset(
-      scope.venueIds,
-      windowStart,
-      windowEnd,
-      scope.sport ?? undefined,
-    );
+    const source = await this.loadHybridKpisSource(scope, windowStart, windowEnd);
 
-    const availableByCourt = this.computeAvailableMinutesByCourt(dataset, scope.from, scope.to);
-    const availableSlotMinutes = [...availableByCourt.values()].reduce((acc, v) => acc + v, 0);
-
+    let availableSlotMinutes = 0;
     let bookedSlotMinutes = 0;
     let totalBookings = 0;
     let confirmedBookings = 0;
@@ -179,9 +221,42 @@ export class KpisService {
     let collectedAtClubCents = 0;
     let pendingBalanceCents = 0;
 
-    const revenueBookingIds = new Set<string>();
+    const revenueByMethodCents: KpisRevenueByMethodDto = {
+      MERCADO_PAGO: 0,
+      CASH: 0,
+      TRANSFER: 0,
+      CARD: 0,
+    };
 
-    for (const booking of dataset.bookings) {
+    for (const stat of source.dailyStats) {
+      availableSlotMinutes += stat.availableSlotMinutes;
+      bookedSlotMinutes += stat.bookedSlotMinutes;
+      totalBookings += stat.totalBookings;
+      confirmedBookings += stat.confirmedBookings;
+      cancelledBookings += stat.cancelledBookings;
+      noShowBookings += stat.noShowBookings;
+      confirmedRevenueCents += stat.confirmedRevenueCents;
+      collectedOnlineCents += stat.collectedOnlineCents;
+      collectedAtClubCents += stat.collectedAtClubCents;
+      pendingBalanceCents += stat.pendingBalanceCents;
+      revenueByMethodCents.MERCADO_PAGO += stat.mercadoPagoCents;
+      revenueByMethodCents.CASH += stat.cashCents;
+      revenueByMethodCents.TRANSFER += stat.transferCents;
+      revenueByMethodCents.CARD += stat.cardCents;
+    }
+
+    for (const date of source.uncoveredDates) {
+      const dow = getArgentinaDayOfWeek(date);
+      for (const court of source.courts) {
+        if (source.coveredKeys.has(`${court.id}:${date}`)) continue;
+        availableSlotMinutes += courtAvailableMinutesForDay(court, dow);
+      }
+    }
+
+    const revenueBookingIds = new Set<string>();
+    const liveBookings = this.getUncoveredLiveBookings(source, scope);
+
+    for (const booking of liveBookings) {
       if (booking.source === BookingSource.BLOCKED) continue;
       if (EXCLUDED_TOTAL_STATUSES.has(booking.status)) continue;
 
@@ -215,14 +290,7 @@ export class KpisService {
       }
     }
 
-    const revenueByMethodCents: KpisRevenueByMethodDto = {
-      MERCADO_PAGO: 0,
-      CASH: 0,
-      TRANSFER: 0,
-      CARD: 0,
-    };
-
-    for (const payment of dataset.payments) {
+    for (const payment of source.livePayments) {
       if (!revenueBookingIds.has(payment.bookingId)) continue;
       revenueByMethodCents[payment.method] += payment.amountCents;
     }
@@ -261,22 +329,28 @@ export class KpisService {
     const cached = await this.cache.get<KpisHeatmapDto>(cacheKey);
     if (cached) return cached;
 
-    const dataset = await this.repo.loadKpisDataset(
-      scope.venueIds,
-      windowStart,
-      windowEnd,
-      scope.sport ?? undefined,
-    );
+    const source = await this.loadHybridKpisSource(scope, windowStart, windowEnd);
 
     const cellMap = new Map<string, { bookingsCount: number; revenueCents: number }>();
     const dates = getDateList(scope.from, scope.to);
     const dayCounts = new Map<number, number>();
     for (const date of dates) {
-      const dow = new Date(`${date}T12:00:00-03:00`).getUTCDay();
+      const dow = getArgentinaDayOfWeek(date);
       dayCounts.set(dow, (dayCounts.get(dow) ?? 0) + 1);
     }
 
-    for (const booking of dataset.bookings) {
+    for (const stat of source.dailyStats) {
+      for (const [hourKey, entry] of Object.entries(stat.hourlyBreakdown)) {
+        const key = `${stat.dayOfWeek}:${hourKey}`;
+        const existing = cellMap.get(key) ?? { bookingsCount: 0, revenueCents: 0 };
+        existing.bookingsCount += entry.b;
+        existing.revenueCents += entry.r;
+        cellMap.set(key, existing);
+      }
+    }
+
+    const liveBookings = this.getUncoveredLiveBookings(source, scope);
+    for (const booking of liveBookings) {
       if (booking.source === BookingSource.BLOCKED) continue;
       if (!REVENUE_STATUSES.has(booking.status)) continue;
       const local = toArgentinaDayMinute(booking.startsAt);
@@ -288,7 +362,7 @@ export class KpisService {
       cellMap.set(key, existing);
     }
 
-    const totalCourts = dataset.courts.length;
+    const totalCourts = source.courts.length;
     const cells: KpisHeatmapCellDto[] = [];
 
     for (const [key, stats] of cellMap.entries()) {
@@ -349,20 +423,43 @@ export class KpisService {
     const cached = await this.cache.get<KpisCourtsRankingDto>(cacheKey);
     if (cached) return cached;
 
-    const dataset = await this.repo.loadKpisDataset(
-      scope.venueIds,
-      windowStart,
-      windowEnd,
-      scope.sport ?? undefined,
-    );
+    const source = await this.loadHybridKpisSource(scope, windowStart, windowEnd);
 
-    const availableByCourt = this.computeAvailableMinutesByCourt(dataset, scope.from, scope.to);
+    const availableByCourt = new Map<string, number>();
     const statsByCourt = new Map<
       string,
       { bookingsCount: number; revenueCents: number; bookedMin: number }
     >();
 
-    for (const booking of dataset.bookings) {
+    for (const stat of source.dailyStats) {
+      availableByCourt.set(
+        stat.courtId,
+        (availableByCourt.get(stat.courtId) ?? 0) + stat.availableSlotMinutes,
+      );
+      const existing = statsByCourt.get(stat.courtId) ?? {
+        bookingsCount: 0,
+        revenueCents: 0,
+        bookedMin: 0,
+      };
+      existing.bookingsCount += stat.confirmedBookings;
+      existing.revenueCents += stat.confirmedRevenueCents;
+      existing.bookedMin += stat.bookedSlotMinutes;
+      statsByCourt.set(stat.courtId, existing);
+    }
+
+    for (const date of source.uncoveredDates) {
+      const dow = getArgentinaDayOfWeek(date);
+      for (const court of source.courts) {
+        if (source.coveredKeys.has(`${court.id}:${date}`)) continue;
+        availableByCourt.set(
+          court.id,
+          (availableByCourt.get(court.id) ?? 0) + courtAvailableMinutesForDay(court, dow),
+        );
+      }
+    }
+
+    const liveBookings = this.getUncoveredLiveBookings(source, scope);
+    for (const booking of liveBookings) {
       if (booking.source === BookingSource.BLOCKED) continue;
       if (!REVENUE_STATUSES.has(booking.status)) continue;
       const existing = statsByCourt.get(booking.courtId) ?? {
@@ -379,7 +476,7 @@ export class KpisService {
       statsByCourt.set(booking.courtId, existing);
     }
 
-    const courts: CourtRankingItemDto[] = dataset.courts
+    const courts: CourtRankingItemDto[] = source.courts
       .map((court) => {
         const stats = statsByCourt.get(court.id) ?? {
           bookingsCount: 0,

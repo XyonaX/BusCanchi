@@ -16,6 +16,23 @@ function parseTrustProxy(raw: string | undefined): boolean | number {
   return Number.isNaN(parsed) || parsed < 0 ? false : parsed;
 }
 
+function parsePostgresUrlList(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+function isPostgresUrl(value: string): boolean {
+  return value.startsWith('postgresql://') || value.startsWith('postgres://');
+}
+
+const postgresUrlSchema = z
+  .string()
+  .min(1)
+  .refine(isPostgresUrl, 'Must be a valid postgresql:// or postgres:// connection string');
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -29,6 +46,17 @@ const envSchema = z
     ),
     DATABASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     DIRECT_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    DATABASE_READ_REPLICA_URL: z.preprocess(emptyToUndefined, postgresUrlSchema.optional()),
+    DATABASE_READ_REPLICA_URLS: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine(
+          (raw) => parsePostgresUrlList(raw).every(isPostgresUrl),
+          'DATABASE_READ_REPLICA_URLS must contain comma-separated postgresql:// or postgres:// URLs',
+        )
+        .optional(),
+    ),
     REDIS_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     JWT_ACCESS_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
     JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
@@ -155,6 +183,13 @@ const envSchema = z
     const defaultLogLevel =
       val.NODE_ENV === 'test' ? 'silent' : val.NODE_ENV === 'production' ? 'info' : 'debug';
 
+    const replicaUrls = [
+      ...new Set([
+        ...(val.DATABASE_READ_REPLICA_URL ? [val.DATABASE_READ_REPLICA_URL] : []),
+        ...parsePostgresUrlList(val.DATABASE_READ_REPLICA_URLS),
+      ]),
+    ];
+
     return {
       NODE_ENV: val.NODE_ENV,
       LOG_LEVEL: val.LOG_LEVEL ?? defaultLogLevel,
@@ -170,6 +205,8 @@ const envSchema = z
         val.DIRECT_URL ??
         val.DATABASE_URL ??
         'postgresql://canchi:canchi_dev_password@localhost:5432/canchi?schema=public',
+      DATABASE_READ_REPLICA_URL: replicaUrls[0],
+      DATABASE_READ_REPLICA_URLS: replicaUrls,
       REDIS_URL: val.REDIS_URL ?? 'redis://localhost:6379',
       JWT_ACCESS_SECRET: val.JWT_ACCESS_SECRET ?? 'dev_only_jwt_access_secret_min_32_chars',
       JWT_ACCESS_EXPIRES_IN: val.JWT_ACCESS_EXPIRES_IN,

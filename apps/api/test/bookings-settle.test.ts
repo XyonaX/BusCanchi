@@ -74,6 +74,32 @@ class BookingsBackedKpisRepository implements KpisRepository {
     return venueIds.includes(this.venueId) ? [{ id: this.venueId, name: this.venueName }] : [];
   }
 
+  async loadCourts() {
+    return [
+      {
+        id: this.courtId,
+        name: this.courtName,
+        venueId: this.venueId,
+        venueName: this.venueName,
+        sport: SportType.PADEL,
+        slotDurationMin: 60,
+        operatingHours: [
+          {
+            dayOfWeek: 3,
+            openTime: '18:00',
+            closeTime: '22:00',
+            closesNextDay: false,
+            isClosed: false,
+          },
+        ],
+      },
+    ];
+  }
+
+  async loadDailyStats() {
+    return [];
+  }
+
   async loadKpisDataset(
     _venueIds: string[],
     windowStart: Date,
