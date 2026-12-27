@@ -18,6 +18,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { BookingQrCode } from '@/components/bookings/booking-qr-code';
 import { CheckoutCountdown } from '@/components/checkout/checkout-countdown';
+import { WebPushOptInCard } from '@/components/pwa/web-push-opt-in-card';
 import { SPORT_LABELS } from '@/components/search/search-demo-data';
 import { Badge, Button, Skeleton } from '@/components/ui';
 import { ApiError, bookingsApi, paymentsApi } from '@/lib/api-client';
@@ -443,6 +444,8 @@ export function PaymentReturnView({
             </div>
           </div>
         </article>
+
+        <WebPushOptInCard context="post_booking" />
       </div>
     );
   }

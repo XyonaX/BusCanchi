@@ -7,6 +7,7 @@ import type {
   PublicUserDto,
   RegisterInput,
   ResendVerificationInput,
+  UpdateProfileInput,
   VenueRole,
   VenueStatus,
 } from '@canchi/shared';
@@ -53,6 +54,7 @@ export interface AuthContextValue {
   register: (input: RegisterInput) => Promise<{ user: PublicUserDto; verificationRequired: true }>;
   logout: () => Promise<void>;
   resendVerification: (input: ResendVerificationInput) => Promise<{ sent: true; message: string }>;
+  updateProfile: (input: UpdateProfileInput) => Promise<PublicUserDto>;
   refreshSession: () => Promise<boolean>;
   refreshVenues: () => Promise<readonly UserVenueMembership[]>;
 }
@@ -250,6 +252,14 @@ export function AuthProvider({
     [],
   );
 
+  const updateProfile = useCallback(async (input: UpdateProfileInput): Promise<PublicUserDto> => {
+    const { user: updatedUser } = await authApi.updateProfile(input);
+    if (isMountedRef.current) {
+      setUser(updatedUser);
+    }
+    return updatedUser;
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -261,6 +271,7 @@ export function AuthProvider({
       register,
       logout,
       resendVerification,
+      updateProfile,
       refreshSession,
       refreshVenues,
     }),
@@ -272,6 +283,7 @@ export function AuthProvider({
       register,
       logout,
       resendVerification,
+      updateProfile,
       refreshSession,
       refreshVenues,
     ],

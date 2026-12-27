@@ -10,6 +10,7 @@ import type {
   RegisterInput,
   ResendVerificationInput,
   ResetPasswordInput,
+  UpdateProfileInput,
   VerifyEmailInput,
 } from '@canchi/shared';
 
@@ -256,7 +257,7 @@ export const apiClient = {
     return apiFetch<T>(path, { ...options, method: 'PUT', body });
   },
 
-  delete<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T> {
+  delete<T>(path: string, options?: Omit<ApiRequestOptions, 'method'>): Promise<T> {
     return apiFetch<T>(path, { ...options, method: 'DELETE' });
   },
 };
@@ -298,6 +299,10 @@ export const authApi = {
 
   me(): Promise<{ user: PublicUserDto }> {
     return apiClient.get<{ user: PublicUserDto }>('/auth/me');
+  },
+
+  updateProfile(input: UpdateProfileInput): Promise<{ user: PublicUserDto }> {
+    return apiClient.patch<{ user: PublicUserDto }>('/auth/me', input);
   },
 
   resendVerification(input: ResendVerificationInput): Promise<{ sent: true; message: string }> {

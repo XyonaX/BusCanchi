@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { WebPushOptInCard } from '@/components/pwa/web-push-opt-in-card';
 import { SPORT_LABELS, SURFACE_LABELS } from '@/components/search/search-demo-data';
 import { Badge, Button, Card, Select, Skeleton, Toast } from '@/components/ui';
 import {
@@ -501,6 +502,8 @@ export function AgendaView() {
           </Button>
         </div>
       )}
+
+      <WebPushOptInCard context="b2b_agenda" />
 
       {/* Operational toolbar */}
       <Card className="p-3 sm:p-4">
