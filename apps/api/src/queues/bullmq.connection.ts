@@ -4,6 +4,7 @@ import { env } from '../config/env';
 export const QUEUE_NAMES = {
   EMAILS: 'canchi-emails',
   BOOKING_EXPIRATION: 'canchi-booking-expiration',
+  BOOKING_REMINDERS: 'canchi-booking-reminders',
 } as const;
 
 export const DEFAULT_BULLMQ_JOB_OPTIONS: JobsOptions = {

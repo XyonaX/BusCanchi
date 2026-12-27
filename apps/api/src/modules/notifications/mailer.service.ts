@@ -4,6 +4,7 @@ import { env } from '../../config/env';
 import {
   renderBookingCancellationEmail,
   renderBookingConfirmationEmail,
+  renderBookingReminderEmail,
   renderClubModerationEmail,
   renderPasswordResetEmail,
   renderVerificationEmail,
@@ -74,6 +75,18 @@ export type EmailJobPayload =
       withinNoticeWindow: boolean;
       depositRetained: boolean;
       reason: string | null;
+    }
+  | {
+      type: 'booking_reminder';
+      to: string;
+      playerName: string;
+      bookingCode: string;
+      venueName: string;
+      venueAddress: string;
+      courtName: string;
+      startsAtLabel: string;
+      remainingAtClubCents: number;
+      ticketUrl: string;
     };
 
 export function renderEmailJob(payload: EmailJobPayload): MailMessage {
@@ -103,6 +116,11 @@ export function renderEmailJob(payload: EmailJobPayload): MailMessage {
       return {
         to: payload.to,
         ...renderBookingCancellationEmail(payload),
+      };
+    case 'booking_reminder':
+      return {
+        to: payload.to,
+        ...renderBookingReminderEmail(payload),
       };
   }
 }
