@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BookingStatus, PaymentStatus } from './enums';
 
 export const createCheckoutPreferenceSchema = z.object({
   bookingId: z.string().uuid('Invalid booking ID'),
@@ -61,4 +62,42 @@ export function calculateMarketplaceFeeCents(amountCents: number, feePercent: nu
  */
 export function centsToArsUnitPrice(cents: number): number {
   return Math.round(cents) / 100;
+}
+
+export const refundBookingSchema = z.object({
+  amountCents: z
+    .number()
+    .int('amountCents must be an integer in cents')
+    .positive('amountCents must be greater than zero')
+    .max(50_000_000, 'amountCents exceeds maximum allowed amount')
+    .optional(),
+  reason: z
+    .string()
+    .trim()
+    .min(2, 'Refund reason must be at least 2 characters')
+    .max(300, 'Refund reason must not exceed 300 characters')
+    .optional(),
+});
+export type RefundBookingInput = z.output<typeof refundBookingSchema>;
+
+export interface BookingRefundPaymentDto {
+  id: string;
+  bookingId: string;
+  externalPaymentId: string | null;
+  amountCents: number;
+  isRefund: true;
+  status: PaymentStatus;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface BookingRefundResultDto {
+  bookingId: string;
+  bookingStatus: BookingStatus;
+  idempotent: boolean;
+  isPartial: boolean;
+  refundedAmountCents: number;
+  totalRefundedCents: number;
+  paidOnlineCents: number;
+  payment: BookingRefundPaymentDto;
 }

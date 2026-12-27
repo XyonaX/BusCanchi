@@ -8,6 +8,7 @@ import {
   type SportType,
 } from './enums';
 import { paginationQuerySchema } from './pagination';
+import type { BookingRefundResultDto } from './payments';
 
 export const BOOKING_HOLD_TTL_SECONDS = 720; // 12 minutes
 export const MAX_AGENDA_RANGE_DAYS = 31;
@@ -265,6 +266,7 @@ export interface BookingCancellationPolicyDto {
 export interface CancelBookingResultDto {
   booking: BookingSummaryDto;
   cancellationPolicy: BookingCancellationPolicyDto;
+  refund?: BookingRefundResultDto | null;
 }
 
 export interface AgendaBookingDto extends BookingSummaryDto {
@@ -308,6 +310,7 @@ export interface UpdateBookingStatusResultDto {
   booking: AgendaBookingDto;
   previousStatus: BookingStatus;
   refundEligible: boolean;
+  refund?: BookingRefundResultDto | null;
 }
 
 export const settleBookingBalanceSchema = z.object({

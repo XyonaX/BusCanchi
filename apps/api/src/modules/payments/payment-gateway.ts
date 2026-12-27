@@ -39,12 +39,28 @@ export interface ExternalPaymentDetails {
   paidAt: Date | null;
 }
 
+export interface CreateRefundGatewayInput {
+  externalPaymentId: string;
+  amountCents?: number;
+  idempotencyKey: string;
+  sellerAccessToken?: string;
+}
+
+export interface CreateRefundGatewayOutput {
+  externalRefundId: string;
+  status: string;
+  amountCents: number;
+  rawPayload: Record<string, unknown>;
+  refundedAt: Date;
+}
+
 export interface PaymentGateway {
   createPreference(input: CreatePreferenceGatewayInput): Promise<CreatePreferenceGatewayOutput>;
   fetchPayment(
     externalPaymentId: string,
     sellerAccessToken?: string,
   ): Promise<ExternalPaymentDetails>;
+  refundPayment(input: CreateRefundGatewayInput): Promise<CreateRefundGatewayOutput>;
 }
 
 /**
@@ -174,6 +190,49 @@ export class HttpMercadoPagoGateway implements PaymentGateway {
       paidAt: dateApproved && !Number.isNaN(dateApproved.getTime()) ? dateApproved : null,
     };
   }
+
+  async refundPayment(input: CreateRefundGatewayInput): Promise<CreateRefundGatewayOutput> {
+    const activeToken = input.sellerAccessToken ?? this.platformAccessToken;
+    const body =
+      input.amountCents !== undefined ? { amount: centsToArsUnitPrice(input.amountCents) } : {};
+
+    const response = await fetch(
+      `${this.apiBaseUrl}/v1/payments/${encodeURIComponent(input.externalPaymentId)}/refunds`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeToken}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': input.idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      },
+    );
+
+    if (!response.ok) {
+      throw AppError.badGateway(
+        'Failed to execute Mercado Pago refund',
+        undefined,
+        'mp_refund_failed',
+      );
+    }
+
+    const data = (await response.json()) as Record<string, unknown>;
+    const rawAmount = Number(data.amount ?? 0);
+    const amountCents =
+      Number.isFinite(rawAmount) && rawAmount > 0
+        ? Math.round(rawAmount * 100)
+        : (input.amountCents ?? 0);
+    const dateCreated = typeof data.date_created === 'string' ? new Date(data.date_created) : null;
+
+    return {
+      externalRefundId: String(data.id ?? input.idempotencyKey),
+      status: typeof data.status === 'string' ? data.status : 'approved',
+      amountCents,
+      rawPayload: data,
+      refundedAt: dateCreated && !Number.isNaN(dateCreated.getTime()) ? dateCreated : new Date(),
+    };
+  }
 }
 
 /**
@@ -182,6 +241,8 @@ export class HttpMercadoPagoGateway implements PaymentGateway {
 export class MockMercadoPagoGateway implements PaymentGateway {
   public readonly preferences: CreatePreferenceGatewayInput[] = [];
   public readonly payments = new Map<string, ExternalPaymentDetails>();
+  public readonly refunds = new Map<string, CreateRefundGatewayOutput>();
+  public readonly refundCalls: CreateRefundGatewayInput[] = [];
 
   async createPreference(
     input: CreatePreferenceGatewayInput,
@@ -226,5 +287,31 @@ export class MockMercadoPagoGateway implements PaymentGateway {
     }
 
     throw AppError.notFound('External payment not found');
+  }
+
+  async refundPayment(input: CreateRefundGatewayInput): Promise<CreateRefundGatewayOutput> {
+    this.refundCalls.push(input);
+    const cached = this.refunds.get(input.idempotencyKey);
+    if (cached) {
+      return cached;
+    }
+
+    const original = this.payments.get(input.externalPaymentId);
+    const resolvedAmount = input.amountCents ?? original?.amountCents ?? 0;
+    const output: CreateRefundGatewayOutput = {
+      externalRefundId: `mp_refund_${input.idempotencyKey}`,
+      status: 'approved',
+      amountCents: resolvedAmount,
+      rawPayload: {
+        id: `mp_refund_${input.idempotencyKey}`,
+        payment_id: input.externalPaymentId,
+        amount: resolvedAmount / 100,
+        status: 'approved',
+        mock: true,
+      },
+      refundedAt: new Date(),
+    };
+    this.refunds.set(input.idempotencyKey, output);
+    return output;
   }
 }

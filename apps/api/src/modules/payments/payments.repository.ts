@@ -10,6 +10,13 @@ export interface PayableBookingRecord {
   playerId: string | null;
   playerEmail: string | null;
   organizationId: string;
+  venueId?: string;
+  courtId?: string;
+  startsAt?: Date;
+  endsAt?: Date;
+  cancelNoticeHours?: number;
+  cancelledAt?: Date | null;
+  cancelReason?: string | null;
   venueName: string;
   courtName: string;
   status: BookingStatus;
@@ -28,9 +35,48 @@ export interface PaymentRecord {
   externalPaymentId: string | null;
   externalPreferenceId: string | null;
   amountCents: number;
+  isRefund?: boolean;
   status: PaymentStatus;
+  rawPayload?: Record<string, unknown> | null;
   paidAt: Date | null;
   createdAt: Date;
+}
+
+export interface BookingForRefundRecord {
+  id: string;
+  code: string;
+  playerId: string | null;
+  venueId: string;
+  organizationId: string;
+  courtId: string;
+  startsAt: Date;
+  endsAt: Date;
+  cancelNoticeHours: number;
+  status: BookingStatus;
+  paidOnlineCents: number;
+  cancelledAt: Date | null;
+  payments: PaymentRecord[];
+}
+
+export interface RecordRefundInput {
+  bookingId: string;
+  venueId: string;
+  organizationId: string;
+  actorUserId: string;
+  originalPaymentId: string;
+  externalRefundPaymentId: string;
+  amountCents: number;
+  isPartial: boolean;
+  reason: string | null;
+  rawPayload: Record<string, unknown>;
+  refundedAt: Date;
+}
+
+export interface RecordRefundResult {
+  duplicate: boolean;
+  bookingStatus: BookingStatus;
+  totalRefundedCents: number;
+  payment: PaymentRecord;
 }
 
 export interface ApplyWebhookPaymentInput {
@@ -50,6 +96,7 @@ export interface ApplyWebhookPaymentResult {
 
 export interface PaymentsRepository {
   findBookingForCheckout(bookingId: string): Promise<PayableBookingRecord | null>;
+  findBookingForRefund(bookingId: string): Promise<BookingForRefundRecord | null>;
   createPendingPreferencePayment(input: {
     bookingId: string;
     externalPreferenceId: string;
@@ -58,6 +105,7 @@ export interface PaymentsRepository {
   }): Promise<PaymentRecord>;
   findPaymentByExternalId(externalPaymentId: string): Promise<PaymentRecord | null>;
   applyWebhookPayment(input: ApplyWebhookPaymentInput): Promise<ApplyWebhookPaymentResult>;
+  recordRefundTransaction(input: RecordRefundInput): Promise<RecordRefundResult>;
 }
 
 export class PrismaPaymentsRepository implements PaymentsRepository {
@@ -102,6 +150,63 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
       depositAmountCents: row.depositAmountCents,
       paidOnlineCents: row.paidOnlineCents,
       expiresAt: row.expiresAt,
+    };
+  }
+
+  async findBookingForRefund(bookingId: string): Promise<BookingForRefundRecord | null> {
+    const row = await this.prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        court: {
+          select: {
+            id: true,
+            venue: {
+              select: {
+                id: true,
+                organizationId: true,
+                cancelNoticeHours: true,
+              },
+            },
+          },
+        },
+        payments: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    if (!row) return null;
+
+    return {
+      id: row.id,
+      code: row.code,
+      playerId: row.playerId,
+      venueId: row.court.venue.id,
+      organizationId: row.court.venue.organizationId,
+      courtId: row.court.id,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      cancelNoticeHours: row.court.venue.cancelNoticeHours,
+      status: row.status as BookingStatus,
+      paidOnlineCents: row.paidOnlineCents,
+      cancelledAt: row.cancelledAt,
+      payments: row.payments.map((p) => ({
+        id: p.id,
+        bookingId: p.bookingId,
+        provider: p.provider as PaymentProvider,
+        method: p.method as PaymentMethod,
+        externalPaymentId: p.externalPaymentId,
+        externalPreferenceId: p.externalPreferenceId,
+        amountCents: p.amountCents,
+        isRefund: p.isRefund,
+        status: p.status as PaymentStatus,
+        rawPayload:
+          p.rawPayload && typeof p.rawPayload === 'object' && !Array.isArray(p.rawPayload)
+            ? (p.rawPayload as Record<string, unknown>)
+            : null,
+        paidAt: p.paidAt,
+        createdAt: p.createdAt,
+      })),
     };
   }
 
@@ -234,14 +339,167 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
       };
     });
   }
+
+  async recordRefundTransaction(input: RecordRefundInput): Promise<RecordRefundResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id: input.bookingId },
+        include: { payments: { orderBy: { createdAt: 'asc' } } },
+      });
+
+      if (!booking) {
+        throw AppError.notFound('Booking not found', 'booking_not_found');
+      }
+
+      const mapRow = (p: (typeof booking.payments)[number]): PaymentRecord => ({
+        id: p.id,
+        bookingId: p.bookingId,
+        provider: p.provider as PaymentProvider,
+        method: p.method as PaymentMethod,
+        externalPaymentId: p.externalPaymentId,
+        externalPreferenceId: p.externalPreferenceId,
+        amountCents: p.amountCents,
+        isRefund: p.isRefund,
+        status: p.status as PaymentStatus,
+        rawPayload:
+          p.rawPayload && typeof p.rawPayload === 'object' && !Array.isArray(p.rawPayload)
+            ? (p.rawPayload as Record<string, unknown>)
+            : null,
+        paidAt: p.paidAt,
+        createdAt: p.createdAt,
+      });
+
+      const refundPayments = booking.payments.filter(
+        (p) => p.isRefund && p.status === PaymentStatus.REFUNDED,
+      );
+      const alreadyRefunded = refundPayments.reduce((sum, p) => sum + p.amountCents, 0);
+
+      const existingByExternal = booking.payments.find(
+        (p) => p.externalPaymentId === input.externalRefundPaymentId,
+      );
+      if (existingByExternal) {
+        return {
+          duplicate: true,
+          bookingStatus: booking.status as BookingStatus,
+          totalRefundedCents: alreadyRefunded,
+          payment: mapRow(existingByExternal),
+        };
+      }
+
+      if (
+        !input.isPartial &&
+        alreadyRefunded >= booking.paidOnlineCents &&
+        refundPayments.length > 0
+      ) {
+        const lastRefund = refundPayments[refundPayments.length - 1]!;
+        return {
+          duplicate: true,
+          bookingStatus: booking.status as BookingStatus,
+          totalRefundedCents: alreadyRefunded,
+          payment: mapRow(lastRefund),
+        };
+      }
+
+      const createdRefund = await tx.payment.create({
+        data: {
+          bookingId: input.bookingId,
+          recordedByUserId: input.actorUserId,
+          provider: PaymentProvider.MERCADO_PAGO,
+          method: PaymentMethod.MERCADO_PAGO,
+          externalPaymentId: input.externalRefundPaymentId,
+          amountCents: input.amountCents,
+          isRefund: true,
+          status: PaymentStatus.REFUNDED,
+          rawPayload: input.rawPayload as Prisma.InputJsonValue,
+          paidAt: input.refundedAt,
+        },
+      });
+
+      const nextTotalRefunded = alreadyRefunded + input.amountCents;
+      const originalStatus =
+        nextTotalRefunded >= booking.paidOnlineCents
+          ? PaymentStatus.REFUNDED
+          : PaymentStatus.PARTIALLY_REFUNDED;
+
+      await tx.payment.update({
+        where: { id: input.originalPaymentId },
+        data: { status: originalStatus },
+      });
+
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: BookingStatus.REFUNDED,
+          ...(booking.cancelledAt === null ? { cancelledAt: input.refundedAt } : {}),
+          ...(booking.cancelReason === null && input.reason ? { cancelReason: input.reason } : {}),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: input.actorUserId,
+          organizationId: input.organizationId,
+          venueId: input.venueId,
+          entityType: 'Booking',
+          entityId: booking.id,
+          action: input.isPartial ? 'BOOKING_PARTIAL_REFUND' : 'BOOKING_REFUND',
+          previousState: {
+            status: booking.status,
+            paidOnlineCents: booking.paidOnlineCents,
+            totalRefundedCents: alreadyRefunded,
+          },
+          newState: {
+            status: BookingStatus.REFUNDED,
+            paidOnlineCents: booking.paidOnlineCents,
+            refundedAmountCents: input.amountCents,
+            totalRefundedCents: nextTotalRefunded,
+            originalPaymentStatus: originalStatus,
+          },
+          reason: input.reason,
+        },
+      });
+
+      return {
+        duplicate: false,
+        bookingStatus: BookingStatus.REFUNDED,
+        totalRefundedCents: nextTotalRefunded,
+        payment: mapRow(createdRefund),
+      };
+    });
+  }
 }
 
 export class InMemoryPaymentsRepository implements PaymentsRepository {
   public readonly bookings = new Map<string, PayableBookingRecord>();
   public readonly payments: PaymentRecord[] = [];
+  public readonly auditLogs: Array<Record<string, unknown>> = [];
 
   async findBookingForCheckout(bookingId: string): Promise<PayableBookingRecord | null> {
     return this.bookings.get(bookingId) ?? null;
+  }
+
+  async findBookingForRefund(bookingId: string): Promise<BookingForRefundRecord | null> {
+    const booking = this.bookings.get(bookingId);
+    if (!booking) return null;
+
+    return {
+      id: booking.id,
+      code: booking.code,
+      playerId: booking.playerId,
+      venueId: booking.venueId ?? booking.organizationId,
+      organizationId: booking.organizationId,
+      courtId: booking.courtId ?? booking.id,
+      startsAt: booking.startsAt ?? new Date(Date.now() + 24 * 3_600_000),
+      endsAt: booking.endsAt ?? new Date(Date.now() + 25 * 3_600_000),
+      cancelNoticeHours: booking.cancelNoticeHours ?? 6,
+      status: booking.status,
+      paidOnlineCents: booking.paidOnlineCents,
+      cancelledAt: booking.cancelledAt ?? null,
+      payments: this.payments
+        .filter((p) => p.bookingId === bookingId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map((p) => ({ ...p })),
+    };
   }
 
   async createPendingPreferencePayment(input: {
@@ -319,6 +577,112 @@ export class InMemoryPaymentsRepository implements PaymentsRepository {
       duplicate: false,
       bookingStatus: booking.status,
       paymentStatus: input.mappedStatus,
+    };
+  }
+
+  async recordRefundTransaction(input: RecordRefundInput): Promise<RecordRefundResult> {
+    const booking = this.bookings.get(input.bookingId);
+    if (!booking) {
+      throw AppError.notFound('Booking not found', 'booking_not_found');
+    }
+
+    const refundPayments = this.payments.filter(
+      (p) =>
+        p.bookingId === input.bookingId &&
+        p.isRefund === true &&
+        p.status === PaymentStatus.REFUNDED,
+    );
+    const alreadyRefunded = refundPayments.reduce((sum, p) => sum + p.amountCents, 0);
+
+    const existingByExternal = this.payments.find(
+      (p) => p.externalPaymentId === input.externalRefundPaymentId,
+    );
+    if (existingByExternal) {
+      return {
+        duplicate: true,
+        bookingStatus: booking.status,
+        totalRefundedCents: alreadyRefunded,
+        payment: { ...existingByExternal },
+      };
+    }
+
+    if (
+      !input.isPartial &&
+      alreadyRefunded >= booking.paidOnlineCents &&
+      refundPayments.length > 0
+    ) {
+      const lastRefund = refundPayments[refundPayments.length - 1]!;
+      return {
+        duplicate: true,
+        bookingStatus: booking.status,
+        totalRefundedCents: alreadyRefunded,
+        payment: { ...lastRefund },
+      };
+    }
+
+    const createdRefund: PaymentRecord = {
+      id: randomUUID(),
+      bookingId: input.bookingId,
+      provider: PaymentProvider.MERCADO_PAGO,
+      method: PaymentMethod.MERCADO_PAGO,
+      externalPaymentId: input.externalRefundPaymentId,
+      externalPreferenceId: null,
+      amountCents: input.amountCents,
+      isRefund: true,
+      status: PaymentStatus.REFUNDED,
+      rawPayload: input.rawPayload,
+      paidAt: input.refundedAt,
+      createdAt: new Date(),
+    };
+    this.payments.push(createdRefund);
+
+    const nextTotalRefunded = alreadyRefunded + input.amountCents;
+    const originalStatus =
+      nextTotalRefunded >= booking.paidOnlineCents
+        ? PaymentStatus.REFUNDED
+        : PaymentStatus.PARTIALLY_REFUNDED;
+
+    const original = this.payments.find((p) => p.id === input.originalPaymentId);
+    if (original) {
+      original.status = originalStatus;
+    }
+
+    const previousStatus = booking.status;
+    booking.status = BookingStatus.REFUNDED;
+    if (!booking.cancelledAt) {
+      booking.cancelledAt = input.refundedAt;
+    }
+    if (!booking.cancelReason && input.reason) {
+      booking.cancelReason = input.reason;
+    }
+
+    this.auditLogs.push({
+      actorId: input.actorUserId,
+      organizationId: input.organizationId,
+      venueId: input.venueId,
+      entityType: 'Booking',
+      entityId: booking.id,
+      action: input.isPartial ? 'BOOKING_PARTIAL_REFUND' : 'BOOKING_REFUND',
+      previousState: {
+        status: previousStatus,
+        paidOnlineCents: booking.paidOnlineCents,
+        totalRefundedCents: alreadyRefunded,
+      },
+      newState: {
+        status: BookingStatus.REFUNDED,
+        paidOnlineCents: booking.paidOnlineCents,
+        refundedAmountCents: input.amountCents,
+        totalRefundedCents: nextTotalRefunded,
+        originalPaymentStatus: originalStatus,
+      },
+      reason: input.reason,
+    });
+
+    return {
+      duplicate: false,
+      bookingStatus: BookingStatus.REFUNDED,
+      totalRefundedCents: nextTotalRefunded,
+      payment: { ...createdRefund },
     };
   }
 }
