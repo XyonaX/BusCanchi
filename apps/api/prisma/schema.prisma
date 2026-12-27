@@ -88,6 +88,30 @@ enum PaymentStatus {
   PARTIALLY_REFUNDED
 }
 
+enum BookingSeriesStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum OpenMatchStatus {
+  OPEN
+  FULL
+  CANCELLED
+  COMPLETED
+}
+
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  OPEN
+}
+
+enum OpenMatchParticipantStatus {
+  JOINED
+  LEFT
+}
+
 model User {
   id                     String    @id @default(uuid()) @db.Uuid
   email                  String    @unique
@@ -110,9 +134,12 @@ model User {
   ownedOrganizations Organization[]     @relation("OrganizationOwner")
   venueMemberships   VenueMember[]      @relation("VenueMemberUser")
   invitedMembers     VenueMember[]      @relation("VenueMemberInviter")
-  playerBookings     Booking[]          @relation("BookingPlayer")
-  createdBookings    Booking[]          @relation("BookingCreator")
-  recordedPayments   Payment[]          @relation("PaymentRecorder")
+  playerBookings     Booking[]              @relation("BookingPlayer")
+  createdBookings    Booking[]              @relation("BookingCreator")
+  createdSeries      BookingSeries[]        @relation("BookingSeriesCreator")
+  hostedOpenMatches  OpenMatch[]            @relation("OpenMatchHost")
+  openMatchEntries   OpenMatchParticipant[] @relation("OpenMatchParticipantUser")
+  recordedPayments   Payment[]              @relation("PaymentRecorder")
   pushSubscriptions  PushSubscription[]
   auditLogs          AuditLog[]
 }
@@ -182,6 +209,7 @@ model Venue {
   photos         VenuePhoto[]
   operatingHours OperatingHours[]
   courts         Court[]
+  bookingSeries  BookingSeries[]
   auditLogs      AuditLog[]
 
   @@index([organizationId])
@@ -254,9 +282,10 @@ model Court {
   createdAt       DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
 
-  venue        Venue         @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  pricingRules PricingRule[]
-  bookings     Booking[]
+  venue         Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  pricingRules  PricingRule[]
+  bookings      Booking[]
+  bookingSeries BookingSeries[]
 
   @@index([venueId, isActive])
   @@index([sport, isActive])
@@ -284,6 +313,7 @@ model Booking {
   id                 String        @id @default(uuid()) @db.Uuid
   code               String        @unique
   courtId            String        @db.Uuid
+  seriesId           String?       @db.Uuid
   playerId           String?       @db.Uuid
   createdByUserId    String?       @db.Uuid
   guestName          String?
@@ -306,16 +336,88 @@ model Booking {
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
-  court     Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
-  player    User?     @relation("BookingPlayer", fields: [playerId], references: [id], onDelete: SetNull)
-  createdBy User?     @relation("BookingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  court     Court          @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  series    BookingSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  player    User?          @relation("BookingPlayer", fields: [playerId], references: [id], onDelete: SetNull)
+  createdBy User?          @relation("BookingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  openMatch OpenMatch?
   payments  Payment[]
 
   @@index([courtId, startsAt])
+  @@index([seriesId])
   @@index([playerId, startsAt])
   @@index([createdByUserId])
   @@index([status, expiresAt])
   @@index([status, startsAt, reminderSentAt])
+}
+
+model BookingSeries {
+  id              String              @id @default(uuid()) @db.Uuid
+  venueId         String              @db.Uuid
+  courtId         String              @db.Uuid
+  createdByUserId String              @db.Uuid
+  guestName       String
+  guestPhone      String?
+  notes           String?
+  dayOfWeek       Int
+  startDate       String
+  startTime       String
+  durationMin     Int
+  weeksCount      Int
+  exceptionDates  String[]            @default([])
+  status          BookingSeriesStatus @default(ACTIVE)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @db.Timestamptz(3)
+
+  venue     Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  court     Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  createdBy User      @relation("BookingSeriesCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  bookings  Booking[]
+
+  @@index([venueId, status])
+  @@index([courtId])
+  @@index([createdByUserId])
+}
+
+model OpenMatch {
+  id                  String          @id @default(uuid()) @db.Uuid
+  bookingId           String          @unique @db.Uuid
+  hostUserId          String          @db.Uuid
+  skillLevel          SkillLevel      @default(OPEN)
+  title               String?
+  notes               String?
+  maxPlayers          Int
+  pricePerPlayerCents Int
+  status              OpenMatchStatus @default(OPEN)
+  createdAt           DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @db.Timestamptz(3)
+
+  booking      Booking                @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  host         User                   @relation("OpenMatchHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  participants OpenMatchParticipant[]
+
+  @@index([status])
+  @@index([hostUserId])
+  @@index([skillLevel, status])
+}
+
+model OpenMatchParticipant {
+  id               String                     @id @default(uuid()) @db.Uuid
+  openMatchId      String                     @db.Uuid
+  userId           String                     @db.Uuid
+  isHost           Boolean                    @default(false)
+  shareAmountCents Int
+  paidShareCents   Int                        @default(0)
+  status           OpenMatchParticipantStatus @default(JOINED)
+  joinedAt         DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                   @updatedAt @db.Timestamptz(3)
+
+  openMatch OpenMatch @relation(fields: [openMatchId], references: [id], onDelete: Cascade)
+  user      User      @relation("OpenMatchParticipantUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([openMatchId, userId])
+  @@index([openMatchId, status])
+  @@index([userId])
 }
 
 model Payment {

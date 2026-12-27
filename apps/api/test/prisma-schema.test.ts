@@ -2,14 +2,18 @@
 import path from 'node:path';
 import * as SharedEnums from '@canchi/shared';
 import {
+  BookingSeriesStatus as PrismaBookingSeriesStatus,
   BookingSource as PrismaBookingSource,
   BookingStatus as PrismaBookingStatus,
+  OpenMatchParticipantStatus as PrismaOpenMatchParticipantStatus,
+  OpenMatchStatus as PrismaOpenMatchStatus,
   OrganizationStatus as PrismaOrganizationStatus,
   PaymentMethod as PrismaPaymentMethod,
   PaymentProvider as PrismaPaymentProvider,
   PaymentStatus as PrismaPaymentStatus,
   PlatformRole as PrismaPlatformRole,
   Prisma,
+  SkillLevel as PrismaSkillLevel,
   SportType as PrismaSportType,
   SurfaceType as PrismaSurfaceType,
   VenueRole as PrismaVenueRole,
@@ -58,6 +62,33 @@ describe('Prisma 6 schema, enum parity & PostGIS migration contract (BE-004)', (
     expect(Object.values(SharedEnums.PaymentStatus).sort()).toEqual(
       Object.values(PrismaPaymentStatus).sort(),
     );
+    expect(Object.values(SharedEnums.BookingSeriesStatus).sort()).toEqual(
+      Object.values(PrismaBookingSeriesStatus).sort(),
+    );
+    expect(Object.values(SharedEnums.OpenMatchStatus).sort()).toEqual(
+      Object.values(PrismaOpenMatchStatus).sort(),
+    );
+    expect(Object.values(SharedEnums.SkillLevel).sort()).toEqual(
+      Object.values(PrismaSkillLevel).sort(),
+    );
+    expect(Object.values(SharedEnums.OpenMatchParticipantStatus).sort()).toEqual(
+      Object.values(PrismaOpenMatchParticipantStatus).sort(),
+    );
+  });
+
+  it('defines Phase 2 migration tables and indexes for BookingSeries and OpenMatch', () => {
+    const phase2Path = path.resolve(
+      __dirname,
+      '../prisma/migrations/20261227120000_phase2_recurring_series_and_open_matches/migration.sql',
+    );
+    const sql = fs.readFileSync(phase2Path, 'utf-8');
+
+    expect(sql).toContain('CREATE TABLE "BookingSeries"');
+    expect(sql).toContain('CREATE TABLE "OpenMatch"');
+    expect(sql).toContain('CREATE TABLE "OpenMatchParticipant"');
+    expect(sql).toContain('ALTER TABLE "Booking" ADD COLUMN "seriesId" UUID');
+    expect(sql).toContain('CREATE UNIQUE INDEX "OpenMatch_bookingId_key"');
+    expect(sql).toContain('CREATE UNIQUE INDEX "OpenMatchParticipant_openMatchId_userId_key"');
   });
 
   it('includes postgis, btree_gist, GIST index, and booking_no_overlap_active EXCLUDE constraint in initial migration', () => {
