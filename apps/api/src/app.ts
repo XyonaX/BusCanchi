@@ -50,6 +50,20 @@ import { createOrganizationsController } from './modules/organizations/organizat
 import { PrismaOrganizationsRepository } from './modules/organizations/organizations.repository';
 import { createOrganizationsRouter } from './modules/organizations/organizations.routes';
 import { OrganizationsService } from './modules/organizations/organizations.service';
+import { createOpenMatchesController } from './modules/open-matches/open-matches.controller';
+import { PrismaOpenMatchesRepository } from './modules/open-matches/open-matches.repository';
+import {
+  createBookingOpenMatchRouter,
+  createOpenMatchesRouter,
+} from './modules/open-matches/open-matches.routes';
+import { OpenMatchesService } from './modules/open-matches/open-matches.service';
+import { createRecurringSeriesController } from './modules/recurring-series/recurring-series.controller';
+import { PrismaRecurringSeriesRepository } from './modules/recurring-series/recurring-series.repository';
+import {
+  createRecurringSeriesRouter,
+  createVenueRecurringSeriesRouter,
+} from './modules/recurring-series/recurring-series.routes';
+import { RecurringSeriesService } from './modules/recurring-series/recurring-series.service';
 import {
   HttpMercadoPagoGateway,
   MockMercadoPagoGateway,
@@ -151,6 +165,8 @@ export interface CreateAppOptions {
   receiptStorage?: ReceiptStorage;
   paymentsService?: PaymentsService | false;
   notificationsService?: NotificationsService | false;
+  recurringSeriesService?: RecurringSeriesService | false;
+  openMatchesService?: OpenMatchesService | false;
   rbacRepo?: RbacRepository;
   availabilityCache?: AvailabilityCache;
   cacheInvalidator?: AvailabilityCacheInvalidator;
@@ -252,7 +268,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.kpisService !== false ||
     options.receiptsService !== false ||
     options.paymentsService !== false ||
-    options.notificationsService !== false;
+    options.notificationsService !== false ||
+    options.recurringSeriesService !== false ||
+    options.openMatchesService !== false;
 
   if (shouldMountDomainRoutes) {
     const activeAvailabilityCache =
@@ -423,6 +441,45 @@ export function createApp(options: CreateAppOptions = {}): Express {
         '/v1/notifications',
         createNotificationsRouter(createNotificationsController(activeNotificationsService)),
       );
+    }
+
+    // Mount recurring series & open matches routes BEFORE public /:slug so they are never shadowed.
+    if (options.recurringSeriesService !== false) {
+      const sharedCourtsRepo = new PrismaCourtsRepository();
+      const sharedVenuesRepo = new PrismaVenuesRepository();
+      const sharedHoursRepo = new PrismaOperatingHoursRepository();
+      const sharedRulesRepo = new PrismaPricingRulesRepository();
+      const activeRecurringSeriesService =
+        options.recurringSeriesService ??
+        new RecurringSeriesService(
+          new PrismaRecurringSeriesRepository(),
+          new PriceQuoteService(
+            sharedCourtsRepo,
+            sharedVenuesRepo,
+            sharedHoursRepo,
+            sharedRulesRepo,
+          ),
+          activeRbacRepo,
+          activeSlotLock,
+          activeAvailabilityCache,
+          activeKpisCache,
+        );
+      const recurringSeriesController = createRecurringSeriesController(
+        activeRecurringSeriesService,
+      );
+      app.use(
+        '/v1/venues',
+        createVenueRecurringSeriesRouter(recurringSeriesController, requireVenueRole),
+      );
+      app.use('/v1/recurring-series', createRecurringSeriesRouter(recurringSeriesController));
+    }
+
+    if (options.openMatchesService !== false) {
+      const activeOpenMatchesService =
+        options.openMatchesService ?? new OpenMatchesService(new PrismaOpenMatchesRepository());
+      const openMatchesController = createOpenMatchesController(activeOpenMatchesService);
+      app.use('/v1/bookings', createBookingOpenMatchRouter(openMatchesController));
+      app.use('/v1/open-matches', createOpenMatchesRouter(openMatchesController));
     }
 
     // Mount B2B agenda/manual booking routes BEFORE public /:slug so they are never shadowed.

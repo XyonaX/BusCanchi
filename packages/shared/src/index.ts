@@ -13,3 +13,5 @@ export * from './kpis';
 export * from './payments';
 export * from './venue-photos';
 export * from './notifications';
+export * from './recurring-series';
+export * from './open-matches';
