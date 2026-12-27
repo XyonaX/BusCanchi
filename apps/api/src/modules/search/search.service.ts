@@ -7,7 +7,10 @@ import {
 import { buildPaginatedResponse } from '../../shared/pagination/pagination';
 import type { SearchRepository, SearchVenueRow } from './search.repository';
 
-function toSearchVenueCardDto(row: SearchVenueRow): SearchVenueCardDto {
+function toSearchVenueCardDto(
+  row: SearchVenueRow,
+  photoUrlResolver: (keyOrUrl: string | null) => string | null,
+): SearchVenueCardDto {
   const distanceKm =
     row.distanceMeters !== null ? Math.round((row.distanceMeters / 1000) * 10) / 10 : null;
 
@@ -23,7 +26,7 @@ function toSearchVenueCardDto(row: SearchVenueRow): SearchVenueCardDto {
     longitude: row.longitude,
     distanceMeters: row.distanceMeters,
     distanceKm,
-    primaryPhotoUrl: row.primaryPhotoUrl,
+    primaryPhotoUrl: photoUrlResolver(row.primaryPhotoUrl),
     sports: row.sports,
     surfaces: row.surfaces,
     hasIndoor: row.hasIndoor,
@@ -39,9 +42,14 @@ function toSearchVenueCardDto(row: SearchVenueRow): SearchVenueCardDto {
 
 export class SearchService {
   private readonly repo: SearchRepository;
+  private readonly photoUrlResolver: (keyOrUrl: string | null) => string | null;
 
-  constructor(repo: SearchRepository) {
+  constructor(
+    repo: SearchRepository,
+    photoUrlResolver: (keyOrUrl: string | null) => string | null = (value) => value,
+  ) {
     this.repo = repo;
+    this.photoUrlResolver = photoUrlResolver;
   }
 
   async searchVenues(query: SearchVenuesQuery): Promise<PaginatedResponse<SearchVenueCardDto>> {
@@ -50,9 +58,13 @@ export class SearchService {
       query.sort ?? (hasCoords ? SearchVenuesSort.DISTANCE : SearchVenuesSort.PRICE_ASC);
 
     const { items, total } = await this.repo.searchVenues(query, effectiveSort);
-    return buildPaginatedResponse(items.map(toSearchVenueCardDto), total, {
-      page: query.page,
-      limit: query.limit,
-    });
+    return buildPaginatedResponse(
+      items.map((row) => toSearchVenueCardDto(row, this.photoUrlResolver)),
+      total,
+      {
+        page: query.page,
+        limit: query.limit,
+      },
+    );
   }
 }
