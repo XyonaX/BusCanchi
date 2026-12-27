@@ -3,6 +3,7 @@ import { Inter, Plus_Jakarta_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
 import { PwaProvider } from '@/components/pwa/pwa-provider';
 import { AuthProvider } from '@/lib/auth-context';
+import { resolveSiteUrl } from '@/lib/seo.server';
 import '../styles/globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -30,14 +31,32 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(resolveSiteUrl()),
   applicationName: 'Canchi',
   manifest: '/manifest.webmanifest',
+  alternates: {
+    canonical: '/',
+  },
   title: {
     default: 'Canchi — Reservá canchas de pádel y fútbol en Argentina',
     template: '%s | Canchi',
   },
   description:
     'Buscá disponibilidad real de canchas de pádel y fútbol cerca tuyo, reservá con seña online y gestioná tu complejo deportivo.',
+  openGraph: {
+    type: 'website',
+    locale: 'es_AR',
+    siteName: 'Canchi',
+    title: 'Canchi — Reservá canchas de pádel y fútbol en Argentina',
+    description:
+      'Buscá disponibilidad real de canchas de pádel y fútbol cerca tuyo, reservá con seña online y gestioná tu complejo deportivo.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Canchi — Reservá canchas de pádel y fútbol en Argentina',
+    description:
+      'Buscá disponibilidad real de canchas de pádel y fútbol cerca tuyo, reservá con seña online y gestioná tu complejo deportivo.',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

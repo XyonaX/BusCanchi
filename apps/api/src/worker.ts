@@ -1,3 +1,6 @@
+import { unlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Queue } from 'bullmq';
 import { closeDatabasePool } from './config/database';
 import { env } from './config/env';
@@ -78,12 +81,30 @@ async function startWorker(): Promise<void> {
   );
   const remindersWorker = createBookingRemindersWorker(bookingRemindersService, connection, logger);
 
+  const heartbeatPath =
+    process.env.WORKER_HEARTBEAT_FILE || path.join(os.tmpdir(), 'canchi-worker.heartbeat');
+
+  async function touchHeartbeat(): Promise<void> {
+    try {
+      await writeFile(heartbeatPath, new Date().toISOString(), 'utf8');
+    } catch {
+      // Ignore heartbeat write errors in restricted filesystems
+    }
+  }
+
+  await touchHeartbeat();
+  const heartbeatInterval = setInterval(() => {
+    void touchHeartbeat();
+  }, 15_000);
+  heartbeatInterval.unref();
+
   logger.info(
     {
       env: env.NODE_ENV,
       queues: [QUEUE_NAMES.EMAILS, QUEUE_NAMES.BOOKING_EXPIRATION, QUEUE_NAMES.BOOKING_REMINDERS],
       sweepIntervalMs: HOLD_EXPIRATION_SWEEP_INTERVAL_MS,
       remindersIntervalMs: BOOKING_REMINDERS_INTERVAL_MS,
+      heartbeatPath,
     },
     'Canchi BullMQ worker process started',
   );
@@ -93,6 +114,7 @@ async function startWorker(): Promise<void> {
   async function shutdown(signal: string): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(heartbeatInterval);
     logger.info({ signal }, 'Worker graceful shutdown initiated');
 
     try {
@@ -105,6 +127,7 @@ async function startWorker(): Promise<void> {
         emailQueueDispatcher.close(),
         closeRedisClient(),
         closeDatabasePool(),
+        unlink(heartbeatPath).catch(() => undefined),
       ]);
       logger.info('Worker queues, Database, and Redis connections closed');
       process.exit(0);

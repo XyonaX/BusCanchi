@@ -74,6 +74,14 @@ export class AvailabilityService {
     };
   }
 
+  async listSitemapVenues(): Promise<Array<{ slug: string; updatedAt: string }>> {
+    const records = await this.repo.listApprovedVenueSlugs();
+    return records.map((record) => ({
+      slug: record.slug,
+      updatedAt: record.updatedAt.toISOString(),
+    }));
+  }
+
   async getVenueAvailability(
     venueId: string,
     date: string,

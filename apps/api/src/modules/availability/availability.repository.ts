@@ -28,8 +28,14 @@ export interface VenueAvailabilitySourceData {
   pricingRules: PricingRuleRecord[];
 }
 
+export interface SitemapVenueRecord {
+  slug: string;
+  updatedAt: Date;
+}
+
 export interface AvailabilityRepository {
   findApprovedVenueDetailBySlug(slug: string): Promise<PublicVenueDetailDto | null>;
+  listApprovedVenueSlugs(): Promise<SitemapVenueRecord[]>;
   findApprovedVenueForAvailability(
     venueId: string,
     dayOfWeek: number,
@@ -183,6 +189,21 @@ export class PrismaAvailabilityRepository implements AvailabilityRepository {
     };
   }
 
+  async listApprovedVenueSlugs(): Promise<SitemapVenueRecord[]> {
+    return this.client.venue.findMany({
+      where: {
+        status: VenueStatus.APPROVED,
+      },
+      select: {
+        slug: true,
+        updatedAt: true,
+      },
+      orderBy: {
+        updatedAt: 'desc',
+      },
+    });
+  }
+
   async findApprovedVenueForAvailability(
     venueId: string,
     dayOfWeek: number,
@@ -321,6 +342,7 @@ export interface InMemoryAvailabilityVenue {
   depositPercent: number;
   cancelNoticeHours: number;
   status: VenueStatus;
+  updatedAt?: Date;
   photos: PublicVenuePhotoDto[];
   operatingHours: OperatingHourRecord[];
   courts: InMemoryAvailabilityCourt[];
@@ -433,6 +455,16 @@ export class InMemoryAvailabilityRepository implements AvailabilityRepository {
     }
 
     return null;
+  }
+
+  async listApprovedVenueSlugs(): Promise<SitemapVenueRecord[]> {
+    return [...this.venues.values()]
+      .filter((venue) => venue.status === VenueStatus.APPROVED)
+      .map((venue) => ({
+        slug: venue.slug,
+        updatedAt: venue.updatedAt ?? new Date(0),
+      }))
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   }
 
   async findApprovedVenueForAvailability(

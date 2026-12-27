@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { VenueDetailView } from '@/components/venue/venue-detail-view';
+import { buildVenueJsonLd, resolveSiteUrl, serializeJsonLdSafely } from '@/lib/seo.server';
 import { fetchPublicVenueBySlug } from '@/lib/venue-detail.server';
 
 interface VenuePageProps {
@@ -28,6 +29,9 @@ export async function generateMetadata({ params }: VenuePageProps): Promise<Meta
   return {
     title: `${venue.name} — ${venue.city}`,
     description,
+    alternates: {
+      canonical: `/canchas/${venue.slug}`,
+    },
     openGraph: {
       title: `${venue.name} | Canchi`,
       description,
@@ -51,5 +55,15 @@ export default async function VenueDetailPage({ params }: VenuePageProps) {
     notFound();
   }
 
-  return <VenueDetailView venue={result.venue} isDemoFallback={result.isDemoFallback} />;
+  const jsonLd = buildVenueJsonLd(result.venue, resolveSiteUrl());
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLdSafely(jsonLd) }}
+      />
+      <VenueDetailView venue={result.venue} isDemoFallback={result.isDemoFallback} />
+    </>
+  );
 }
