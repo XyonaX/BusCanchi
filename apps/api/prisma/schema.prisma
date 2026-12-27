@@ -210,6 +210,7 @@ model Venue {
   operatingHours OperatingHours[]
   courts         Court[]
   bookingSeries  BookingSeries[]
+  dailyStats     VenueDailyStats[]
   auditLogs      AuditLog[]
 
   @@index([organizationId])
@@ -286,6 +287,7 @@ model Court {
   pricingRules  PricingRule[]
   bookings      Booking[]
   bookingSeries BookingSeries[]
+  dailyStats    VenueDailyStats[]
 
   @@index([venueId, isActive])
   @@index([sport, isActive])
@@ -457,6 +459,40 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model VenueDailyStats {
+  id                    String    @id @default(uuid()) @db.Uuid
+  venueId               String    @db.Uuid
+  courtId               String    @db.Uuid
+  sport                 SportType
+  statDate              DateTime  @db.Date
+  dayOfWeek             Int
+  bookedSlotMinutes     Int       @default(0)
+  availableSlotMinutes  Int       @default(0)
+  totalBookings         Int       @default(0)
+  confirmedBookings     Int       @default(0)
+  cancelledBookings     Int       @default(0)
+  noShowBookings        Int       @default(0)
+  confirmedRevenueCents BigInt    @default(0)
+  collectedOnlineCents  BigInt    @default(0)
+  collectedAtClubCents  BigInt    @default(0)
+  pendingBalanceCents   BigInt    @default(0)
+  mercadoPagoCents      BigInt    @default(0)
+  cashCents             BigInt    @default(0)
+  transferCents         BigInt    @default(0)
+  cardCents             BigInt    @default(0)
+  hourlyBreakdown       Json      @default("{}")
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  court Court @relation(fields: [courtId], references: [id], onDelete: Cascade)
+
+  @@unique([courtId, statDate])
+  @@index([venueId, statDate])
+  @@index([venueId, sport, statDate])
+  @@index([statDate])
 }
 
 model AuditLog {

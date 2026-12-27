@@ -6,7 +6,7 @@ import {
   type SurfaceType,
 } from '@canchi/shared';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { getPrismaClient } from '../../config/prisma';
+import { getPrismaReadClient } from '../../config/prisma';
 
 export interface SearchVenueRow {
   id: string;
@@ -115,7 +115,7 @@ export class PrismaSearchRepository implements SearchRepository {
   }
 
   private get client(): PrismaClient {
-    return this.injectedClient ?? getPrismaClient();
+    return this.injectedClient ?? getPrismaReadClient();
   }
 
   async searchVenues(

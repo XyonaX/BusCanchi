@@ -5,6 +5,7 @@ export const QUEUE_NAMES = {
   EMAILS: 'canchi-emails',
   BOOKING_EXPIRATION: 'canchi-booking-expiration',
   BOOKING_REMINDERS: 'canchi-booking-reminders',
+  KPIS_ROLLUP: 'canchi-kpis-rollup',
 } as const;
 
 export const DEFAULT_BULLMQ_JOB_OPTIONS: JobsOptions = {

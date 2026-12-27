@@ -8,8 +8,14 @@ import {
   type SportType,
 } from '@canchi/shared';
 import type { PrismaClient } from '@prisma/client';
-import { getPrismaClient } from '../../config/prisma';
+import { getPrismaReadClient } from '../../config/prisma';
 import { AppError } from '../../shared/errors/app-error';
+import {
+  isoDateToUtcDate,
+  parseHourlyBreakdown,
+  utcDateToIsoDate,
+  type VenueDailyStatRecord,
+} from './kpis-metrics';
 
 export interface KpiOperatingHourRecord {
   dayOfWeek: number;
@@ -63,6 +69,13 @@ export interface KpisRepository {
     venueId?: string,
   ): Promise<string[]>;
   listVenueNames(venueIds: string[]): Promise<Array<{ id: string; name: string }>>;
+  loadCourts(venueIds: string[], sport?: SportType): Promise<KpiCourtRecord[]>;
+  loadDailyStats(
+    venueIds: string[],
+    fromDate: string,
+    toDate: string,
+    sport?: SportType,
+  ): Promise<VenueDailyStatRecord[]>;
   loadKpisDataset(
     venueIds: string[],
     windowStart: Date,
@@ -81,7 +94,7 @@ export class PrismaKpisRepository implements KpisRepository {
   }
 
   private get client(): PrismaClient {
-    return this.injectedClient ?? getPrismaClient();
+    return this.injectedClient ?? getPrismaReadClient();
   }
 
   async resolveAuthorizedVenueIds(
@@ -169,15 +182,8 @@ export class PrismaKpisRepository implements KpisRepository {
     });
   }
 
-  async loadKpisDataset(
-    venueIds: string[],
-    windowStart: Date,
-    windowEnd: Date,
-    sport?: SportType,
-  ): Promise<KpisDataset> {
-    if (venueIds.length === 0) {
-      return { courts: [], bookings: [], payments: [] };
-    }
+  async loadCourts(venueIds: string[], sport?: SportType): Promise<KpiCourtRecord[]> {
+    if (venueIds.length === 0) return [];
 
     const courtRows = await this.client.court.findMany({
       where: {
@@ -208,7 +214,7 @@ export class PrismaKpisRepository implements KpisRepository {
       },
     });
 
-    const courts: KpiCourtRecord[] = courtRows.map((c) => ({
+    return courtRows.map((c) => ({
       id: c.id,
       name: c.name,
       venueId: c.venueId,
@@ -217,7 +223,86 @@ export class PrismaKpisRepository implements KpisRepository {
       slotDurationMin: c.slotDurationMin,
       operatingHours: c.venue.operatingHours,
     }));
+  }
 
+  async loadDailyStats(
+    venueIds: string[],
+    fromDate: string,
+    toDate: string,
+    sport?: SportType,
+  ): Promise<VenueDailyStatRecord[]> {
+    if (venueIds.length === 0 || fromDate > toDate) return [];
+
+    const rows = await this.client.venueDailyStats.findMany({
+      where: {
+        venueId: { in: venueIds },
+        ...(sport ? { sport } : {}),
+        statDate: {
+          gte: isoDateToUtcDate(fromDate),
+          lte: isoDateToUtcDate(toDate),
+        },
+      },
+      select: {
+        id: true,
+        venueId: true,
+        courtId: true,
+        sport: true,
+        statDate: true,
+        dayOfWeek: true,
+        bookedSlotMinutes: true,
+        availableSlotMinutes: true,
+        totalBookings: true,
+        confirmedBookings: true,
+        cancelledBookings: true,
+        noShowBookings: true,
+        confirmedRevenueCents: true,
+        collectedOnlineCents: true,
+        collectedAtClubCents: true,
+        pendingBalanceCents: true,
+        mercadoPagoCents: true,
+        cashCents: true,
+        transferCents: true,
+        cardCents: true,
+        hourlyBreakdown: true,
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.id,
+      venueId: row.venueId,
+      courtId: row.courtId,
+      sport: row.sport,
+      statDate: utcDateToIsoDate(row.statDate),
+      dayOfWeek: row.dayOfWeek,
+      bookedSlotMinutes: row.bookedSlotMinutes,
+      availableSlotMinutes: row.availableSlotMinutes,
+      totalBookings: row.totalBookings,
+      confirmedBookings: row.confirmedBookings,
+      cancelledBookings: row.cancelledBookings,
+      noShowBookings: row.noShowBookings,
+      confirmedRevenueCents: Number(row.confirmedRevenueCents),
+      collectedOnlineCents: Number(row.collectedOnlineCents),
+      collectedAtClubCents: Number(row.collectedAtClubCents),
+      pendingBalanceCents: Number(row.pendingBalanceCents),
+      mercadoPagoCents: Number(row.mercadoPagoCents),
+      cashCents: Number(row.cashCents),
+      transferCents: Number(row.transferCents),
+      cardCents: Number(row.cardCents),
+      hourlyBreakdown: parseHourlyBreakdown(row.hourlyBreakdown),
+    }));
+  }
+
+  async loadKpisDataset(
+    venueIds: string[],
+    windowStart: Date,
+    windowEnd: Date,
+    sport?: SportType,
+  ): Promise<KpisDataset> {
+    if (venueIds.length === 0) {
+      return { courts: [], bookings: [], payments: [] };
+    }
+
+    const courts = await this.loadCourts(venueIds, sport);
     const courtIds = courts.map((c) => c.id);
     if (courtIds.length === 0) {
       return { courts: [], bookings: [], payments: [] };
@@ -278,8 +363,10 @@ export class InMemoryKpisRepository implements KpisRepository {
   private readonly courts: KpiCourtRecord[] = [];
   private readonly bookings: KpiBookingRecord[] = [];
   private readonly payments: KpiPaymentRecord[] = [];
+  private readonly dailyStats = new Map<string, VenueDailyStatRecord>();
 
   datasetLoadCalls = 0;
+  dailyStatsLoadCalls = 0;
 
   seedVenue(venue: InMemoryKpiVenueMeta): void {
     this.venues.set(venue.id, venue);
@@ -295,6 +382,10 @@ export class InMemoryKpisRepository implements KpisRepository {
 
   seedPayment(payment: KpiPaymentRecord): void {
     this.payments.push(payment);
+  }
+
+  seedDailyStat(stat: VenueDailyStatRecord): void {
+    this.dailyStats.set(`${stat.courtId}:${stat.statDate}`, stat);
   }
 
   async resolveAuthorizedVenueIds(
@@ -342,6 +433,29 @@ export class InMemoryKpisRepository implements KpisRepository {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  async loadCourts(venueIds: string[], sport?: SportType): Promise<KpiCourtRecord[]> {
+    const venueSet = new Set(venueIds);
+    return this.courts.filter((c) => venueSet.has(c.venueId) && (!sport || c.sport === sport));
+  }
+
+  async loadDailyStats(
+    venueIds: string[],
+    fromDate: string,
+    toDate: string,
+    sport?: SportType,
+  ): Promise<VenueDailyStatRecord[]> {
+    this.dailyStatsLoadCalls += 1;
+    if (venueIds.length === 0 || fromDate > toDate) return [];
+    const venueSet = new Set(venueIds);
+    return [...this.dailyStats.values()].filter(
+      (s) =>
+        venueSet.has(s.venueId) &&
+        (!sport || s.sport === sport) &&
+        s.statDate >= fromDate &&
+        s.statDate <= toDate,
+    );
+  }
+
   async loadKpisDataset(
     venueIds: string[],
     windowStart: Date,
@@ -349,10 +463,7 @@ export class InMemoryKpisRepository implements KpisRepository {
     sport?: SportType,
   ): Promise<KpisDataset> {
     this.datasetLoadCalls += 1;
-    const venueSet = new Set(venueIds);
-    const courts = this.courts.filter(
-      (c) => venueSet.has(c.venueId) && (!sport || c.sport === sport),
-    );
+    const courts = await this.loadCourts(venueIds, sport);
     const courtSet = new Set(courts.map((c) => c.id));
     const bookings = this.bookings.filter(
       (b) =>

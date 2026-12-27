@@ -5,6 +5,7 @@ import { Queue } from 'bullmq';
 import { closeDatabasePool } from './config/database';
 import { env } from './config/env';
 import { logger } from './config/logger';
+import { closePrismaClient } from './config/prisma';
 import { closeRedisClient } from './config/redis';
 import {
   BookingRemindersService,
@@ -14,6 +15,8 @@ import {
   HoldExpirationService,
   PrismaHoldExpirationRepository,
 } from './modules/bookings/hold-expiration.service';
+import { RedisKpisCache } from './modules/kpis/kpis.cache';
+import { KpisRollupService, PrismaKpisRollupRepository } from './modules/kpis/kpis-rollup.service';
 import { NodemailerMailerService } from './modules/notifications/mailer.service';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { PrismaPushSubscriptionsRepository } from './modules/notifications/push-subscriptions.repository';
@@ -32,6 +35,12 @@ import {
   HOLD_EXPIRATION_SWEEP_INTERVAL_MS,
   type HoldExpirationJobData,
 } from './queues/hold-expiration.queue';
+import {
+  createKpisRollupWorker,
+  ensureKpisRollupJob,
+  KPIS_ROLLUP_CRON_PATTERN,
+  type KpisRollupJobData,
+} from './queues/kpis-rollup.queue';
 import { RedisAvailabilityCache } from './shared/cache/availability-cache';
 import { RedisSlotLock } from './shared/cache/slot-lock';
 
@@ -73,6 +82,15 @@ async function startWorker(): Promise<void> {
   });
   await ensureBookingRemindersJob(remindersQueue);
 
+  const kpisRollupService = new KpisRollupService(
+    new PrismaKpisRollupRepository(),
+    new RedisKpisCache(),
+  );
+  const kpisRollupQueue = new Queue<KpisRollupJobData>(QUEUE_NAMES.KPIS_ROLLUP, {
+    connection,
+  });
+  await ensureKpisRollupJob(kpisRollupQueue);
+
   const emailWorker = createEmailWorker(mailer, connection, logger);
   const holdExpirationWorker = createHoldExpirationWorker(
     holdExpirationService,
@@ -80,6 +98,7 @@ async function startWorker(): Promise<void> {
     logger,
   );
   const remindersWorker = createBookingRemindersWorker(bookingRemindersService, connection, logger);
+  const kpisRollupWorker = createKpisRollupWorker(kpisRollupService, connection, logger);
 
   const heartbeatPath =
     process.env.WORKER_HEARTBEAT_FILE || path.join(os.tmpdir(), 'canchi-worker.heartbeat');
@@ -101,9 +120,15 @@ async function startWorker(): Promise<void> {
   logger.info(
     {
       env: env.NODE_ENV,
-      queues: [QUEUE_NAMES.EMAILS, QUEUE_NAMES.BOOKING_EXPIRATION, QUEUE_NAMES.BOOKING_REMINDERS],
+      queues: [
+        QUEUE_NAMES.EMAILS,
+        QUEUE_NAMES.BOOKING_EXPIRATION,
+        QUEUE_NAMES.BOOKING_REMINDERS,
+        QUEUE_NAMES.KPIS_ROLLUP,
+      ],
       sweepIntervalMs: HOLD_EXPIRATION_SWEEP_INTERVAL_MS,
       remindersIntervalMs: BOOKING_REMINDERS_INTERVAL_MS,
+      kpisRollupCron: KPIS_ROLLUP_CRON_PATTERN,
       heartbeatPath,
     },
     'Canchi BullMQ worker process started',
@@ -122,9 +147,12 @@ async function startWorker(): Promise<void> {
         emailWorker.close(),
         holdExpirationWorker.close(),
         remindersWorker.close(),
+        kpisRollupWorker.close(),
         expirationQueue.close(),
         remindersQueue.close(),
+        kpisRollupQueue.close(),
         emailQueueDispatcher.close(),
+        closePrismaClient(),
         closeRedisClient(),
         closeDatabasePool(),
         unlink(heartbeatPath).catch(() => undefined),
