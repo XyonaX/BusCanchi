@@ -25,6 +25,7 @@ export function PricingAndHoursView() {
   const [hours, setHours] = useState<OperatingHourItemInput[]>(() => buildDefaultWeekHours());
   const [isLoadingVenues, setIsLoadingVenues] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [loadedVenueId, setLoadedVenueId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -38,9 +39,6 @@ export function PricingAndHoursView() {
         const list = await b2bApi.listMyVenues(controller.signal);
         if (controller.signal.aborted) return;
         setVenues(list);
-        if (list.length > 0 && (!storeVenueId || !list.some((v) => v.id === storeVenueId))) {
-          setStoreVenueId(list[0]!.id);
-        }
       } catch (err) {
         if (controller.signal.aborted) return;
         setErrorMessage(
@@ -57,7 +55,14 @@ export function PricingAndHoursView() {
 
     void loadVenues();
     return () => controller.abort();
-  }, [reloadNonce, setStoreVenueId, storeVenueId]);
+  }, [reloadNonce]);
+
+  useEffect(() => {
+    if (venues.length === 0) return;
+    if (!storeVenueId || !venues.some((v) => v.id === storeVenueId)) {
+      setStoreVenueId(venues[0]!.id);
+    }
+  }, [venues, storeVenueId, setStoreVenueId]);
 
   const activeVenue = useMemo(
     () => venues.find((v) => v.id === storeVenueId) ?? venues[0] ?? null,
@@ -86,6 +91,7 @@ export function PricingAndHoursView() {
       );
     } finally {
       if (!signal.aborted) {
+        setLoadedVenueId(venueId);
         setIsLoadingData(false);
       }
     }
@@ -185,7 +191,7 @@ export function PricingAndHoursView() {
         </div>
       )}
 
-      {isLoadingData ? (
+      {isLoadingData || loadedVenueId !== activeVenue.id ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-6">
           <Skeleton className="h-96 w-full rounded-2xl" />
           <Skeleton className="h-80 w-full rounded-2xl" />
