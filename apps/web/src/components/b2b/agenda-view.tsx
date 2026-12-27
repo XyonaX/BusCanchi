@@ -26,6 +26,7 @@ import {
   LayoutGrid,
   Plus,
   RefreshCw,
+  Repeat,
   User,
   UserCheck,
   UserX,
@@ -62,6 +63,7 @@ import { useDashboardVenueStore } from '@/stores/dashboard-venue-store';
 import { AgendaBookingDetailPanel } from './agenda-booking-detail-panel';
 import { AgendaSettleModal } from './agenda-settle-modal';
 import { AgendaSlotModal, type AgendaSlotSelection } from './agenda-slot-modal';
+import { RecurringSeriesModal } from './recurring-series-modal';
 
 type AgendaViewMode = 'day' | 'week';
 
@@ -105,6 +107,7 @@ export function AgendaView() {
 
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [slotModalSelection, setSlotModalSelection] = useState<AgendaSlotSelection | null>(null);
+  const [recurringModalOpen, setRecurringModalOpen] = useState(false);
   const [settleBooking, setSettleBooking] = useState<AgendaBookingDto | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -152,6 +155,7 @@ export function AgendaView() {
   useEffect(() => {
     setSelectedBookingId(null);
     setSlotModalSelection(null);
+    setRecurringModalOpen(false);
     setSettleBooking(null);
     setCourtFilter('ALL');
     setStatusFilter('ALL');
@@ -459,16 +463,28 @@ export function AgendaView() {
           </p>
         </div>
 
-        <Button
-          type="button"
-          variant="primary"
-          disabled={courts.length === 0}
-          leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-          onClick={handleOpenQuickCreate}
-          className="min-h-12"
-        >
-          Cargar turno / Bloquear
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={courts.length === 0}
+            leftIcon={<Repeat className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setRecurringModalOpen(true)}
+            className="min-h-12"
+          >
+            Turnos fijos
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={courts.length === 0}
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={handleOpenQuickCreate}
+            className="min-h-12"
+          >
+            Cargar turno / Bloquear
+          </Button>
+        </div>
       </div>
 
       {/* Toast feedback */}
@@ -1164,6 +1180,24 @@ export function AgendaView() {
         booking={settleBooking}
         onClose={() => setSettleBooking(null)}
         onSettled={handleSettled}
+      />
+
+      {/* Recurring Series Modal */}
+      <RecurringSeriesModal
+        open={recurringModalOpen}
+        venueId={activeVenue.id}
+        venueRole={activeVenue.role}
+        courts={courts}
+        defaultDate={selectedDate}
+        onClose={() => setRecurringModalOpen(false)}
+        onSeriesChanged={(feedback) => {
+          setAgendaReloadNonce((n) => n + 1);
+          setToast({
+            variant: feedback.variant ?? 'success',
+            title: feedback.title,
+            description: feedback.description,
+          });
+        }}
       />
     </div>
   );

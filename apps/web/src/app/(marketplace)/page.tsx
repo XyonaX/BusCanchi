@@ -7,6 +7,7 @@ import {
   MapPin,
   QrCode,
   ShieldCheck,
+  Users,
   Zap,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -110,6 +111,43 @@ export default function HomePage() {
             <FeaturedVenueCard key={venue.id} venue={venue} />
           ))}
         </div>
+      </section>
+
+      {/* Open Matches discovery card */}
+      <section
+        aria-labelledby="open-matches-home-heading"
+        className="mx-auto w-full max-w-6xl px-4 pb-12 sm:px-6 sm:pb-16 lg:px-8"
+      >
+        <Card className="flex flex-col gap-5 border-border-default bg-surface-card p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+          <div className="flex items-start gap-4">
+            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-primary-soft text-brand-primary">
+              <Users className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold tracking-wider text-brand-primary uppercase">
+                Comunidad Canchi
+              </p>
+              <h2
+                id="open-matches-home-heading"
+                className="font-display text-xl font-bold tracking-tight text-text-primary sm:text-2xl"
+              >
+                Partidos abiertos
+              </h2>
+              <p className="max-w-xl text-sm leading-relaxed text-text-secondary">
+                ¿Te falta uno o querés jugar hoy? Sumate a partidos con cupos disponibles y dividí
+                el costo de la cancha entre todos.
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/partidos-abiertos"
+            className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-brand-primary px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:w-auto"
+          >
+            <span>Explorar partidos abiertos</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </Card>
       </section>
 
       {/* Value Proposition / How it works */}

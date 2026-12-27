@@ -1,6 +1,11 @@
 'use client';
 
-import { BookingStatus, formatArsFromCents, type BookingSummaryDto } from '@canchi/shared';
+import {
+  BookingStatus,
+  formatArsFromCents,
+  type BookingSummaryDto,
+  type OpenMatchDto,
+} from '@canchi/shared';
 import {
   AlertCircle,
   ArrowLeft,
@@ -9,6 +14,7 @@ import {
   MapPin,
   MessageCircle,
   RefreshCw,
+  Users,
   WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +39,7 @@ import {
 import { BookingQrCode } from './booking-qr-code';
 import { BookingStatusBadge } from './booking-status-badge';
 import { CancelBookingModal } from './cancel-booking-modal';
+import { CreateOpenMatchModal } from '@/components/open-matches/create-open-match-modal';
 
 export interface BookingTicketViewProps {
   bookingId: string;
@@ -54,6 +61,8 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [openMatchModalOpen, setOpenMatchModalOpen] = useState(false);
+  const [createdOpenMatch, setCreatedOpenMatch] = useState<OpenMatchDto | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const loadBooking = useCallback(
@@ -330,6 +339,30 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
                     </p>
                   )}
 
+                  {!isOfflineMode &&
+                    booking.status === BookingStatus.CONFIRMED &&
+                    Date.parse(booking.startsAt) > Date.now() &&
+                    (createdOpenMatch ? (
+                      <Link
+                        href="/partidos-abiertos"
+                        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-status-success-border bg-status-success-bg px-4 text-sm font-semibold text-status-success-text transition-colors hover:opacity-90"
+                      >
+                        <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Partido publicado — Ver en Partidos abiertos</span>
+                      </Link>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        fullWidth
+                        leftIcon={<Users className="h-4 w-4" aria-hidden="true" />}
+                        onClick={() => setOpenMatchModalOpen(true)}
+                        className="min-h-12"
+                      >
+                        Abrir partido (Sumate a jugar)
+                      </Button>
+                    ))}
+
                   {!isOfflineMode && cancellable && (
                     <div className="flex justify-center pt-1">
                       <Button
@@ -355,6 +388,15 @@ export function BookingTicketView({ bookingId }: BookingTicketViewProps) {
               void removeOfflineBooking(result.booking.id);
               setBooking(result.booking);
               setCancelOpen(false);
+            }}
+          />
+
+          <CreateOpenMatchModal
+            open={openMatchModalOpen}
+            booking={booking}
+            onClose={() => setOpenMatchModalOpen(false)}
+            onCreated={(match) => {
+              setCreatedOpenMatch(match);
             }}
           />
         </article>
