@@ -1,13 +1,19 @@
-import type { CreateCheckoutPreferenceInput, MercadoPagoWebhookBody } from '@canchi/shared';
+import type {
+  BookingIdParams,
+  CreateCheckoutPreferenceInput,
+  MercadoPagoWebhookBody,
+  RefundBookingInput,
+} from '@canchi/shared';
 import type { RequestHandler } from 'express';
 import { getAuthContext } from '../../shared/middlewares/require-auth';
-import { getValidatedBody } from '../../shared/middlewares/validate';
+import { getValidatedBody, getValidatedParams } from '../../shared/middlewares/validate';
 import { sendData } from '../../shared/pagination/pagination';
 import type { PaymentsService } from './payments.service';
 
 export interface PaymentsController {
   createCheckoutPreference: RequestHandler;
   handleWebhook: RequestHandler;
+  refundBooking: RequestHandler;
 }
 
 export function createPaymentsController(service: PaymentsService): PaymentsController {
@@ -46,6 +52,21 @@ export function createPaymentsController(service: PaymentsService): PaymentsCont
         body,
       });
 
+      sendData(res, result, 200);
+    },
+
+    refundBooking: async (req, res) => {
+      const auth = getAuthContext(req);
+      const { bookingId } = getValidatedParams<BookingIdParams>(req);
+      const dto = getValidatedBody<RefundBookingInput>(req);
+      const result = await service.refundBooking({
+        bookingId,
+        actorUserId: auth.userId,
+        actorPlatformRole: auth.platformRole,
+        amountCents: dto.amountCents,
+        reason: dto.reason,
+        idempotencyKey: req.get('idempotency-key') ?? undefined,
+      });
       sendData(res, result, 200);
     },
   };

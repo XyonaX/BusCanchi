@@ -8,6 +8,7 @@ import {
   VenueStatus,
   type AgendaBookingDto,
   type BookingCancellationPolicyDto,
+  type BookingRefundResultDto,
   type BookingSummaryDto,
   type CancelBookingInput,
   type CancelBookingResultDto,
@@ -34,6 +35,7 @@ import {
 } from '../../queues/hold-expiration.queue';
 import type { CourtsRepository } from '../courts/courts.repository';
 import { NoopKpisCacheInvalidator, type KpisCacheInvalidator } from '../kpis/kpis.cache';
+import type { BookingRefundExecutor } from '../payments/payments.service';
 import type { PriceQuoteService } from '../pricing/price-quote.service';
 import type { VenuesRepository } from '../venues/venues.repository';
 import type { BookingNotificationDispatcher } from './booking-notification.dispatcher';
@@ -120,6 +122,7 @@ export class BookingsService {
   private readonly nowProvider: () => Date;
   private readonly holdExpirationScheduler: HoldExpirationScheduler;
   private readonly kpisCacheInvalidator: KpisCacheInvalidator;
+  private readonly refundExecutor?: BookingRefundExecutor;
 
   constructor(
     bookingsRepo: BookingsRepository,
@@ -132,6 +135,7 @@ export class BookingsService {
     nowProvider: () => Date = () => new Date(),
     holdExpirationScheduler: HoldExpirationScheduler = new NoopHoldExpirationScheduler(),
     kpisCacheInvalidator: KpisCacheInvalidator = new NoopKpisCacheInvalidator(),
+    refundExecutor?: BookingRefundExecutor,
   ) {
     this.bookingsRepo = bookingsRepo;
     this.courtsRepo = courtsRepo;
@@ -143,6 +147,7 @@ export class BookingsService {
     this.nowProvider = nowProvider;
     this.holdExpirationScheduler = holdExpirationScheduler;
     this.kpisCacheInvalidator = kpisCacheInvalidator;
+    this.refundExecutor = refundExecutor;
   }
 
   private async invalidateDatesForRange(
@@ -325,9 +330,25 @@ export class BookingsService {
       reason: input.reason ?? null,
     });
 
+    let refund: BookingRefundResultDto | null = null;
+    if (refundEligible && this.refundExecutor) {
+      try {
+        refund = await this.refundExecutor.executeAutomaticRefund({
+          bookingId: updated.id,
+          actorUserId: playerId,
+          reason: input.reason ?? 'Player cancelled within notice window',
+          bypassNoticeCheck: false,
+        });
+      } catch {
+        // Cancellation stands even if Mercado Pago refund requires manual retry via /refund
+      }
+    }
+
+    const summary = toBookingSummaryDto(updated);
     return {
-      booking: toBookingSummaryDto(updated),
+      booking: refund ? { ...summary, status: BookingStatus.REFUNDED } : summary,
       cancellationPolicy,
+      ...(refund !== null ? { refund } : {}),
     };
   }
 
@@ -544,10 +565,26 @@ export class BookingsService {
       });
     }
 
+    let refund: BookingRefundResultDto | null = null;
+    if (refundEligible && this.refundExecutor) {
+      try {
+        refund = await this.refundExecutor.executeAutomaticRefund({
+          bookingId: updated.id,
+          actorUserId: staffUserId,
+          reason: reason ?? 'Club cancellation',
+          bypassNoticeCheck: true,
+        });
+      } catch {
+        // Club cancellation stands even if Mercado Pago refund requires manual retry via /refund
+      }
+    }
+
+    const agendaBooking = toAgendaBookingDto(updated);
     return {
-      booking: toAgendaBookingDto(updated),
+      booking: refund ? { ...agendaBooking, status: BookingStatus.REFUNDED } : agendaBooking,
       previousStatus,
       refundEligible,
+      ...(refund !== null ? { refund } : {}),
     };
   }
 

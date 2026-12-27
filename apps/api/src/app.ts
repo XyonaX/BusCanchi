@@ -63,6 +63,7 @@ import { NotificationsService } from './modules/notifications/notifications.serv
 import { PrismaPushSubscriptionsRepository } from './modules/notifications/push-subscriptions.repository';
 import { VapidWebPushTransport } from './modules/notifications/web-push.transport';
 import {
+  createBookingRefundRouter,
   createMercadoPagoWebhookRouter,
   createPaymentsRouter,
 } from './modules/payments/payments.routes';
@@ -374,11 +375,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
       );
     }
 
+    const activeSlotLock =
+      options.slotLock ?? (env.NODE_ENV === 'test' ? new InMemorySlotLock() : new RedisSlotLock());
+
+    let activePaymentsService: PaymentsService | undefined;
     if (options.paymentsService !== false) {
       const activeGateway = env.MP_ACCESS_TOKEN
         ? new HttpMercadoPagoGateway({ platformAccessToken: env.MP_ACCESS_TOKEN })
         : new MockMercadoPagoGateway();
-      const activePaymentsService =
+      activePaymentsService =
         options.paymentsService ??
         new PaymentsService(
           new PrismaPaymentsRepository(),
@@ -390,10 +395,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
             webhookSecret: env.MP_WEBHOOK_SECRET,
             marketplaceFeePercent: env.MP_MARKETPLACE_FEE_PERCENT,
           },
+          () => new Date(),
+          activeRbacRepo,
+          activeSlotLock,
+          activeAvailabilityCache,
+          activeKpisCache,
         );
       const paymentsController = createPaymentsController(activePaymentsService);
       app.use('/v1/payments', createPaymentsRouter(paymentsController));
       app.use('/v1/webhooks/mercadopago', createMercadoPagoWebhookRouter(paymentsController));
+      app.use('/v1/bookings', createBookingRefundRouter(paymentsController));
     }
 
     if (options.notificationsService !== false) {
@@ -420,9 +431,6 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const sharedVenuesRepo = new PrismaVenuesRepository();
       const sharedHoursRepo = new PrismaOperatingHoursRepository();
       const sharedRulesRepo = new PrismaPricingRulesRepository();
-      const activeSlotLock =
-        options.slotLock ??
-        (env.NODE_ENV === 'test' ? new InMemorySlotLock() : new RedisSlotLock());
       const activeHoldExpirationScheduler =
         options.holdExpirationScheduler ??
         (env.NODE_ENV === 'test'
@@ -446,6 +454,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           () => new Date(),
           activeHoldExpirationScheduler,
           activeKpisCache,
+          activePaymentsService,
         );
       const bookingsController = createBookingsController(activeBookingsService);
       app.use('/v1/bookings', createBookingsRouter(bookingsController));
