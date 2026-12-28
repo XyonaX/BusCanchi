@@ -55,12 +55,23 @@ describe('MarketplaceShell (FE-004)', () => {
     const skipLink = screen.getByRole('link', { name: 'Saltar al contenido principal' });
     expect(skipLink.getAttribute('href')).toBe('#main-content');
 
-    const publishClubLink = screen.getByRole('link', { name: 'Publicá tu complejo' });
+    const header = screen.getByRole('banner');
+    const publishClubLink = within(header).getByRole('link', { name: 'Publicá tu complejo' });
     expect(publishClubLink.getAttribute('href')).toBe('/gestion/onboarding');
     expect(publishClubLink.className).toContain('min-h-11');
 
-    const loginLink = screen.getByRole('link', { name: 'Ingresar' });
+    const loginLink = within(header).getByRole('link', { name: 'Ingresar' });
     expect(loginLink.getAttribute('href')).toBe('/login');
+
+    const footer = screen.getByRole('contentinfo', { name: 'Pie de página' });
+    expect(footer.className).toContain('hidden');
+    expect(footer.className).toContain('md:block');
+    expect(within(footer).getByRole('link', { name: 'KPIs y reportes' }).getAttribute('href')).toBe(
+      '/gestion/kpis',
+    );
+    expect(
+      within(footer).getByRole('link', { name: 'Partidos abiertos' }).getAttribute('href'),
+    ).toBe('/partidos-abiertos');
 
     const mobileNav = screen.getByRole('navigation', { name: 'Navegación móvil' });
     const buscarMobile = within(mobileNav).getByRole('link', { name: 'Buscar' });
