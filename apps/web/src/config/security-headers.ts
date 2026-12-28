@@ -22,6 +22,7 @@ export function buildContentSecurityPolicy(options: BuildSecurityHeadersOptions)
     "default-src 'self'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
+    "frame-src 'self' https://www.openstreetmap.org",
     "object-src 'none'",
     "form-action 'self'",
     `img-src 'self' data: blob: http://localhost:9000 http://127.0.0.1:9000 https://*.amazonaws.com https://*.cloudfront.net https://*.tile.openstreetmap.org${extraImgHost}`,
