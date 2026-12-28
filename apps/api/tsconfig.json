@@ -1,9 +1,11 @@
 {
   "extends": "@canchi/config/tsconfig/base.json",
   "compilerOptions": {
-    "module": "ESNext",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

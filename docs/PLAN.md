@@ -41,6 +41,9 @@ flowchart LR
     WORKER --> MAIL["Nodemailer (Mailhog dev / SES prod)"]
     WORKER --> S3["S3 / MinIO (sharp WebP + pdfkit PDF)"]
     API <-->|"Checkout Pro + Webhook"| MP["Mercado Pago"]
+    N8N["n8n (AI Agent + Automatizaciones)"] -->|"HTTP + X-Service-Key"| API
+    WORKER -->|"Webhook firmado"| N8N
+    WA["WhatsApp Business Cloud API"] <-->|"Mensajes"| N8N
 ```
 
 ---
@@ -294,6 +297,40 @@ sequenceDiagram
 
 > **Expiración automática:** Un job repetitivo / delayed en BullMQ (`expire-booking-hold`) revisa `Booking` en `PENDING_PAYMENT` cuyo `expiresAt < NOW()` y los pasa a `EXPIRED`, liberando el slot automáticamente si el usuario abandonó Mercado Pago.
 
+### C. Canal Conversacional WhatsApp + n8n
+
+> **Principio arquitectónico:** **n8n** actúa exclusivamente como interfaz/agente conversacional conectado a **WhatsApp Business Cloud API (Meta)** y consume `apps/api` por HTTP. **Nunca** lee ni escribe directamente en PostgreSQL ni en Redis: si n8n cae o entra en mantenimiento, el marketplace y el panel B2B siguen reservando y cobrando normalmente.
+
+```mermaid
+flowchart LR
+    U["Jugador (WhatsApp)"] <-->|"Mensajes"| WA["WhatsApp Business Cloud API"]
+    WA <-->|"Webhook / Envío"| N8N["n8n (AI Agent + HTTP)"]
+    N8N -->|"HTTP + X-Service-Key / HMAC"| API["apps/api (Express 5)"]
+    API --> PG[("PostgreSQL + PostGIS + EXCLUDE")]
+    API --> REDIS[("Redis Locks + Caché")]
+    API <-->|"Checkout Pro + Webhook"| MP["Mercado Pago"]
+    API --> Q["BullMQ Worker"]
+    Q -->|"Webhook firmado"| N8N
+```
+
+**Flujo completo:**
+1. **Consultas libres (FAQs y búsqueda):** El jugador escribe *"¿Tenés cancha de pádel techada mañana a las 20?"* o *"¿Cuánto sale el turno y dónde quedan?"*. n8n (con un nodo **AI Agent** + herramientas HTTP) consulta a `apps/api`:
+   - `GET /api/v1/venues/:slug/availability` (horarios libres reales y precios dinámicos).
+   - `GET /api/v1/venues/:slug` (dirección, superficie, techo, política de cancelación).
+2. **Reserva sin colisiones:** Cuando el jugador confirma (*"Dale, reservame la cancha 2 a las 20"*), n8n llama a `POST /api/v1/bookings/hold` con `source: "WHATSAPP_BOT"` y el teléfono del jugador (`+549...`).
+   - `apps/api` aplica exactamente los mismos **locks de Redis (12 min)** y el constraint **`EXCLUDE USING gist`** que la web y el mostrador.
+   - Devuelve el link de **Mercado Pago Checkout Pro** y n8n se lo manda por WhatsApp.
+3. **Confirmación y comprobante automático:** El jugador paga en Mercado Pago → webhook entra a `apps/api` → pasa a `CONFIRMED` y genera el PDF/QR → `apps/api` (desde BullMQ) dispara un webhook firmado a n8n → **n8n le envía al mismo chat de WhatsApp la confirmación + PDF/QR**.
+4. **Derivación a humano (*Handoff*):** Si surge algo fuera de libreto (ej. *"quiero reservar 4 canchas para un cumpleaños"* o un reclamo), n8n marca el chat en modo humano y avisa al recepcionista/encargado del club.
+
+**Requisitos técnicos y de seguridad del canal:**
+- **Nuevo origen `BookingSource`:** incorporar `WHATSAPP_BOT` al enum (`ONLINE`, `WALK_IN`, `BLOCKED`, `WHATSAPP_BOT`) en `@canchi/shared` y Prisma para medir en KPIs cuántos turnos ingresan por WhatsApp vs Web/Mostrador.
+- **Autenticación máquina-a-máquina:** header `X-Service-Key` + firma HMAC para llamadas de n8n hacia endpoints de bot, acotado por permisos y separado del JWT de usuarios.
+- **Resolución rápida de jugador por teléfono:** permitir crear/asociar un perfil en `User` a partir del número de WhatsApp (`+549...`) sin obligarlo a registrarse con contraseña para reservar su primer turno.
+- **Webhooks salientes firmados (BullMQ → n8n):** eventos `booking.confirmed` (incluye enlace de comprobante PDF/QR), `booking.expiring_soon` (recordatorio a los 8 min si aún no pagó la seña), `booking.reminder_2h` y `booking.cancelled_rain`.
+- **Guardrail del AI Agent en n8n:** prohibido inventar horarios, disponibilidad o precios; debe responder siempre con datos en vivo de `apps/api` y pedir confirmación explícita antes de ejecutar `POST /api/v1/bookings/hold`.
+- **Entornos de mensajería:** **WhatsApp Business Cloud API oficial (Meta)** en producción (evita bloqueos de número y mantiene bajo costo en conversaciones iniciadas por el usuario); Evolution API / Baileys solo para pruebas locales.
+
 ---
 
 ## 6. Panel B2B Multi-Sede, Agenda y Motor de KPIs
@@ -332,6 +369,7 @@ Los KPIs pueden consultarse en rangos de fechas (`7d`, `30d`, `90d`, personaliza
    - **Email transaccional (`nodemailer`):** Confirmación con PDF adjunto/link, recordatorio 2h antes, cancelación.
    - **Web Push (`web-push` VAPID):** Notificación push en Android/Desktop para confirmaciones, recordatorios y nuevas reservas para el encargado del club.
    - **Enlace directo a WhatsApp:** Deep-link `https://wa.me/549...?text=...` con código de reserva pre-cargado para comunicación rápida jugador ↔ club.
+   - **WhatsApp automatizado (`n8n` + Cloud API):** Confirmaciones con PDF/QR, recordatorio 2h antes, avisos de expiración de seña y canal conversacional de reservas consumiendo `apps/api` (ver sección 5.C).
 
 ---
 

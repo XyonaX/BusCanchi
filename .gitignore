@@ -48,3 +48,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+GEMINI.md
+playwright-report/
+test-results/
