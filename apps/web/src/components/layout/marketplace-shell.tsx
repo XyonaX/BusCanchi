@@ -28,6 +28,7 @@ import { ThemeToggle } from './theme-toggle';
 const NAV_ICONS: Record<MarketplaceNavItem['key'], ReactNode> = {
   buscar: <Search className="h-5 w-5" aria-hidden="true" />,
   mapa: <MapIcon className="h-5 w-5" aria-hidden="true" />,
+  partidos: <Users className="h-5 w-5" aria-hidden="true" />,
   'mis-reservas': <CalendarDays className="h-5 w-5" aria-hidden="true" />,
   perfil: <User className="h-5 w-5" aria-hidden="true" />,
 };
@@ -71,20 +72,6 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
                 </Link>
               );
             })}
-            <Link
-              href="/partidos-abiertos"
-              aria-current={isNavPathActive(pathname, '/partidos-abiertos') ? 'page' : undefined}
-              className={cn(
-                'inline-flex min-h-11 items-center gap-2 rounded-md px-3.5 text-sm font-semibold transition-colors duration-150',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
-                isNavPathActive(pathname, '/partidos-abiertos')
-                  ? 'bg-brand-primary-soft text-brand-primary-text'
-                  : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary',
-              )}
-            >
-              <Users className="h-5 w-5" aria-hidden="true" />
-              <span>Partidos</span>
-            </Link>
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
@@ -162,16 +149,16 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
         aria-label="Navegación móvil"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border-default bg-surface-card pb-[env(safe-area-inset-bottom)] shadow-(--shadow-overlay) md:hidden"
       >
-        <ul className="grid grid-cols-4">
+        <ul className="grid grid-cols-5">
           {MARKETPLACE_NAV_ITEMS.map((item) => {
             const active = isNavPathActive(pathname, item.matchPrefix);
             return (
-              <li key={item.key} className="flex">
+              <li key={item.key} className="flex min-w-0">
                 <Link
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold transition-colors duration-150',
+                    'flex min-h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-center text-[10px] leading-tight font-semibold transition-colors duration-150 sm:text-[11px]',
                     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-primary',
                     active
                       ? 'text-brand-primary'
@@ -179,7 +166,7 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
                   )}
                 >
                   {NAV_ICONS[item.key]}
-                  <span className="truncate">{item.label}</span>
+                  <span className="max-w-full truncate">{item.label}</span>
                 </Link>
               </li>
             );

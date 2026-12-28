@@ -1,20 +1,24 @@
 'use client';
 
-import { Download, PlusSquare, Share, X } from 'lucide-react';
+import { Download, MoreVertical, PlusSquare, Share, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Modal } from '@/components/ui';
 import {
   dismissInstallBanner,
+  isAndroidBrowser,
   isInstallBannerDismissed,
+  isIosBrowser,
   isIosSafari,
   isStandaloneDisplayMode,
   type BeforeInstallPromptEvent,
 } from '@/lib/pwa';
 
+type ManualGuideMode = 'ios-safari' | 'ios-other' | 'android';
+
 export function PwaInstallBanner() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showIosBanner, setShowIosBanner] = useState(false);
-  const [iosModalOpen, setIosModalOpen] = useState(false);
+  const [manualGuide, setManualGuide] = useState<ManualGuideMode | null>(null);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
 
@@ -24,7 +28,11 @@ export function PwaInstallBanner() {
     }
 
     if (isIosSafari()) {
-      setShowIosBanner(true);
+      setManualGuide('ios-safari');
+    } else if (isIosBrowser()) {
+      setManualGuide('ios-other');
+    } else if (isAndroidBrowser()) {
+      setManualGuide('android');
     }
 
     function handleBeforeInstallPrompt(event: Event) {
@@ -33,13 +41,14 @@ export function PwaInstallBanner() {
         return;
       }
       setDeferredPrompt(event as BeforeInstallPromptEvent);
-      setShowIosBanner(false);
+      setManualGuide(null);
+      setGuideModalOpen(false);
     }
 
     function handleAppInstalled() {
       setDeferredPrompt(null);
-      setShowIosBanner(false);
-      setIosModalOpen(false);
+      setManualGuide(null);
+      setGuideModalOpen(false);
     }
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -55,8 +64,8 @@ export function PwaInstallBanner() {
     dismissInstallBanner();
     setDismissed(true);
     setDeferredPrompt(null);
-    setShowIosBanner(false);
-    setIosModalOpen(false);
+    setManualGuide(null);
+    setGuideModalOpen(false);
   }
 
   async function handleInstallClick() {
@@ -77,16 +86,18 @@ export function PwaInstallBanner() {
     }
   }
 
-  const shouldRender = !dismissed && (deferredPrompt !== null || showIosBanner);
+  const shouldRender = !dismissed && (deferredPrompt !== null || manualGuide !== null);
   if (!shouldRender) {
     return null;
   }
+
+  const isAndroidGuide = manualGuide === 'android';
 
   return (
     <>
       <aside
         aria-label="Instalar Canchi"
-        className="fixed inset-x-4 bottom-20 z-30 mx-auto max-w-md rounded-2xl border border-border-default bg-surface-elevated p-4 shadow-[var(--shadow-overlay)] md:right-5 md:bottom-5 md:left-auto"
+        className="fixed inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-2xl border border-border-default bg-surface-elevated p-4 shadow-[var(--shadow-overlay)] md:right-5 md:bottom-5 md:left-auto"
       >
         <div className="flex items-start gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-primary-soft text-brand-primary-text">
@@ -114,7 +125,7 @@ export function PwaInstallBanner() {
                 <Button
                   type="button"
                   variant="primary"
-                  onClick={() => setIosModalOpen(true)}
+                  onClick={() => setGuideModalOpen(true)}
                   className="min-h-12"
                 >
                   Cómo instalar
@@ -139,51 +150,92 @@ export function PwaInstallBanner() {
       </aside>
 
       <Modal
-        open={iosModalOpen}
-        onClose={() => setIosModalOpen(false)}
-        title="Instalar Canchi en iPhone o iPad"
-        description="Seguí estos dos pasos en Safari para agregar el acceso directo a tu pantalla de inicio."
+        open={guideModalOpen}
+        onClose={() => setGuideModalOpen(false)}
+        title={isAndroidGuide ? 'Instalar Canchi en Android' : 'Instalar Canchi en iPhone o iPad'}
+        description={
+          isAndroidGuide
+            ? 'Seguí estos dos pasos en tu navegador para agregar Canchi a la pantalla de inicio.'
+            : manualGuide === 'ios-safari'
+              ? 'Seguí estos dos pasos en Safari para agregar el acceso directo a tu pantalla de inicio.'
+              : 'Seguí estos dos pasos desde el menú Compartir de tu navegador para agregar Canchi a tu inicio.'
+        }
         footer={
           <Button
             type="button"
             variant="primary"
-            onClick={() => setIosModalOpen(false)}
+            onClick={() => setGuideModalOpen(false)}
             className="min-h-12"
           >
             Entendido
           </Button>
         }
       >
-        <ol className="flex flex-col gap-3">
-          <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
-              <Share className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-text-primary">
-                1. Tocá el botón Compartir en Safari
-              </p>
-              <p className="mt-0.5 text-xs text-text-secondary">
-                Está en la barra inferior (o superior en iPad) con el ícono de una flecha hacia
-                arriba.
-              </p>
-            </div>
-          </li>
-          <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
-              <PlusSquare className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-text-primary">
-                2. Seleccioná &ldquo;Agregar a inicio&rdquo;
-              </p>
-              <p className="mt-0.5 text-xs text-text-secondary">
-                Confirmá con &ldquo;Agregar&rdquo; y vas a abrir Canchi como app nativa, con tus
-                pases QR disponibles sin conexión.
-              </p>
-            </div>
-          </li>
-        </ol>
+        {isAndroidGuide ? (
+          <ol className="flex flex-col gap-3">
+            <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
+                <MoreVertical className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  1. Tocá el menú del navegador
+                </p>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  Es el botón con tres puntos en la esquina superior derecha. Si abriste el enlace
+                  desde WhatsApp o Instagram, elegí primero &ldquo;Abrir en Chrome&rdquo;.
+                </p>
+              </div>
+            </li>
+            <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
+                <Download className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  2. Seleccioná &ldquo;Instalar app&rdquo; o &ldquo;Agregar a la pantalla
+                  principal&rdquo;
+                </p>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  Confirmá la instalación y vas a abrir Canchi como app nativa, con tus pases QR
+                  disponibles sin conexión.
+                </p>
+              </div>
+            </li>
+          </ol>
+        ) : (
+          <ol className="flex flex-col gap-3">
+            <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
+                <Share className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  {manualGuide === 'ios-safari'
+                    ? '1. Tocá el botón Compartir en Safari'
+                    : '1. Tocá el botón Compartir del navegador'}
+                </p>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  Está en la barra inferior o superior con el ícono de una flecha hacia arriba.
+                </p>
+              </div>
+            </li>
+            <li className="flex items-start gap-3 rounded-xl border border-border-default bg-surface-canvas p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary-text">
+                <PlusSquare className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-text-primary">
+                  2. Seleccioná &ldquo;Agregar a inicio&rdquo;
+                </p>
+                <p className="mt-0.5 text-xs text-text-secondary">
+                  Confirmá con &ldquo;Agregar&rdquo; y vas a abrir Canchi como app nativa, con tus
+                  pases QR disponibles sin conexión.
+                </p>
+              </div>
+            </li>
+          </ol>
+        )}
       </Modal>
     </>
   );
