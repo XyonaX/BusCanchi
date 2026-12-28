@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/cn';
 import { BrandLogo } from './brand-logo';
+import { MarketplaceFooter } from './marketplace-footer';
 import {
   isNavPathActive,
   MARKETPLACE_NAV_ITEMS,
@@ -154,6 +155,8 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
       <main id="main-content" tabIndex={-1} className="flex-1 pb-24 focus:outline-none md:pb-10">
         {children}
       </main>
+
+      <MarketplaceFooter />
 
       <nav
         aria-label="Navegación móvil"
