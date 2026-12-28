@@ -98,6 +98,9 @@ describe('OWASP Secure HTTP Headers & Next.js config contract (unit)', () => {
     expect(headerMap['Strict-Transport-Security']).toContain('max-age=63072000');
     expect(headerMap['Content-Security-Policy']).toContain("default-src 'self'");
     expect(headerMap['Content-Security-Policy']).toContain("frame-ancestors 'none'");
+    expect(headerMap['Content-Security-Policy']).toContain(
+      "frame-src 'self' https://www.openstreetmap.org",
+    );
     expect(headerMap['Content-Security-Policy']).toContain("object-src 'none'");
     expect(headerMap['Content-Security-Policy']).toContain("worker-src 'self'");
     expect(headerMap['Content-Security-Policy']).toContain("manifest-src 'self'");
