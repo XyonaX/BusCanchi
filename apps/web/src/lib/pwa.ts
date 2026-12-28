@@ -26,6 +26,18 @@ export function isIosSafari(): boolean {
   return isIosDevice && isWebKit && !isOtherBrowser;
 }
 
+export function isIosBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(ua);
+}
+
+export function isAndroidBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  return /Android/i.test(ua);
+}
+
 export function isInstallBannerDismissed(nowMs: number = Date.now()): boolean {
   if (typeof window === 'undefined') return false;
   try {

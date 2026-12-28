@@ -77,6 +77,8 @@ describe('MarketplaceShell (FE-004)', () => {
     const buscarMobile = within(mobileNav).getByRole('link', { name: 'Buscar' });
     expect(buscarMobile.getAttribute('aria-current')).toBe('page');
     expect(within(mobileNav).getByRole('link', { name: 'Mapa' })).not.toBeNull();
+    const partidosMobile = within(mobileNav).getByRole('link', { name: 'Partidos' });
+    expect(partidosMobile.getAttribute('href')).toBe('/partidos-abiertos');
     expect(within(mobileNav).getByRole('link', { name: 'Mis Reservas' })).not.toBeNull();
     expect(within(mobileNav).getByRole('link', { name: 'Perfil' })).not.toBeNull();
 
