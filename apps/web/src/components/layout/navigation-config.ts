@@ -1,7 +1,7 @@
 import { VenueRole, type VenueRole as VenueRoleType } from '@canchi/shared';
 
 export interface MarketplaceNavItem {
-  key: 'buscar' | 'mapa' | 'mis-reservas' | 'perfil';
+  key: 'buscar' | 'mapa' | 'partidos' | 'mis-reservas' | 'perfil';
   label: string;
   href: string;
   matchPrefix: string;
@@ -10,6 +10,12 @@ export interface MarketplaceNavItem {
 export const MARKETPLACE_NAV_ITEMS: readonly MarketplaceNavItem[] = [
   { key: 'buscar', label: 'Buscar', href: '/', matchPrefix: '/' },
   { key: 'mapa', label: 'Mapa', href: '/buscar?vista=mapa', matchPrefix: '/buscar' },
+  {
+    key: 'partidos',
+    label: 'Partidos',
+    href: '/partidos-abiertos',
+    matchPrefix: '/partidos-abiertos',
+  },
   {
     key: 'mis-reservas',
     label: 'Mis Reservas',

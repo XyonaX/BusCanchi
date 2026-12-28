@@ -177,6 +177,45 @@ describe('PwaInstallBanner (FE-020)', () => {
     expect(within(dialog).getByText(/botón compartir en safari/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/agregar a inicio/i)).toBeInTheDocument();
   });
+
+  it('shows Android manual install guide when beforeinstallprompt has not fired and upgrades to Instalar once fired', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+    );
+
+    render(<PwaInstallBanner />);
+    await user.click(await screen.findByRole('button', { name: 'Cómo instalar' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/menú del navegador/i)).not.toBeNull();
+    expect(within(dialog).getByText(/instalar app/i)).not.toBeNull();
+
+    const promptEvent = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      platforms: ['web'],
+      prompt: vi.fn().mockResolvedValue(undefined),
+      userChoice: Promise.resolve({ outcome: 'accepted' as const, platform: 'web' }),
+    });
+
+    act(() => {
+      window.dispatchEvent(promptEvent);
+    });
+
+    expect(await screen.findByRole('button', { name: 'Instalar' })).not.toBeNull();
+  });
+
+  it('shows install guide on Chrome for iOS (CriOS)', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1',
+    );
+
+    render(<PwaInstallBanner />);
+    await user.click(await screen.findByRole('button', { name: 'Cómo instalar' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/botón compartir del navegador/i)).not.toBeNull();
+  });
 });
 
 describe('Service Worker public/sw.js (FE-021)', () => {
