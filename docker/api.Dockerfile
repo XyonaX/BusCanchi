@@ -30,21 +30,21 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
   pnpm --filter api deploy --prod --legacy /prod/api
 
 # Copy compiled artifacts, Prisma schema, generated Prisma Client (.prisma),
-# and minimal Prisma CLI runtime for optional `RUN_MIGRATIONS=true` on startup.
+# and a self-contained Prisma CLI runtime for optional `RUN_MIGRATIONS=true` on startup.
 RUN cp -r apps/api/dist /prod/api/dist \
   && cp -r apps/api/prisma /prod/api/prisma \
-  && PRISMA_CLIENT_GEN="$(find /app/node_modules/.pnpm -maxdepth 3 -path '*/@prisma+client@*/node_modules/.prisma' -type d | head -n 1)" \
+  && PRISMA_CLIENT_GEN="$(find /app/node_modules/.pnpm -maxdepth 4 -path '*/@prisma+client@*/node_modules/.prisma' -type d | head -n 1)" \
   && if [ -n "$PRISMA_CLIENT_GEN" ]; then \
        mkdir -p /prod/api/node_modules/.prisma \
        && cp -r "$PRISMA_CLIENT_GEN/." /prod/api/node_modules/.prisma/; \
-       PROD_CLIENT_DIR="$(find /prod/api/node_modules/.pnpm -maxdepth 3 -path '*/@prisma+client@*/node_modules' -type d | head -n 1)"; \
+       PROD_CLIENT_DIR="$(find /prod/api/node_modules/.pnpm -maxdepth 4 -path '*/@prisma+client@*/node_modules' -type d | head -n 1)"; \
        if [ -n "$PROD_CLIENT_DIR" ]; then cp -r "$PRISMA_CLIENT_GEN" "$PROD_CLIENT_DIR/.prisma"; fi; \
      fi \
-  && mkdir -p /opt/prisma/node_modules/@prisma \
-  && PRISMA_PKG="$(find /app/node_modules/.pnpm -maxdepth 3 -path '*/prisma@*/node_modules/prisma' -type d | head -n 1)" \
-  && PRISMA_ENGINES_PKG="$(find /app/node_modules/.pnpm -maxdepth 3 -path '*/@prisma+engines@*/node_modules/@prisma/engines' -type d | head -n 1)" \
-  && cp -r "$PRISMA_PKG" /opt/prisma/node_modules/prisma \
-  && if [ -n "$PRISMA_ENGINES_PKG" ]; then cp -r "$PRISMA_ENGINES_PKG" /opt/prisma/node_modules/@prisma/engines; fi
+  && PRISMA_VER="$(node -p "require('/app/apps/api/node_modules/prisma/package.json').version")" \
+  && mkdir -p /opt/prisma \
+  && printf '{"name":"prisma-runner","private":true}\n' > /opt/prisma/package.json \
+  && npm --prefix /opt/prisma install --no-audit --no-fund --omit=dev "prisma@${PRISMA_VER}" \
+  && node /opt/prisma/node_modules/prisma/build/index.js --version
 
 FROM node:22-alpine AS runner
 RUN apk add --no-cache libc6-compat openssl tini \
