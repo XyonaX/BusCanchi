@@ -44,11 +44,11 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
   const shortName = auth?.user?.fullName?.trim().split(/\s+/)[0] ?? 'Perfil';
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-surface-canvas text-text-primary">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-surface-canvas text-text-primary">
       <SkipLink targetId="main-content" />
 
-      <header className="sticky top-0 z-40 border-b border-border-default bg-surface-card/95 backdrop-blur-sm">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 border-b border-border-default bg-surface-card/98 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] backdrop-blur-md">
+        <div className="mx-auto flex min-h-16 max-w-7xl min-w-0 items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
           <BrandLogo href="/" />
 
           <nav aria-label="Navegación principal" className="hidden items-center gap-1 md:flex">
@@ -74,7 +74,7 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
             <ThemeToggle />
 
             <Link
@@ -96,7 +96,7 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
                 <Link
                   href="/perfil"
                   className={cn(
-                    'inline-flex min-h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-primary sm:px-3.5 sm:text-sm',
+                    'hidden min-h-11 items-center gap-1.5 rounded-md border border-border-default bg-surface-card px-2.5 text-xs font-semibold text-text-primary sm:inline-flex sm:px-3.5 sm:text-sm',
                     'transition-colors duration-150 hover:border-border-strong hover:bg-surface-canvas',
                     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary',
                     'whitespace-nowrap',
@@ -139,7 +139,11 @@ export function MarketplaceShell({ children }: MarketplaceShellProps) {
         </div>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="flex-1 pb-24 focus:outline-none md:pb-10">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-10"
+      >
         {children}
       </main>
 

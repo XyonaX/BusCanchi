@@ -84,7 +84,9 @@ describe('MarketplaceShell (FE-004)', () => {
 
     const main = screen.getByRole('main');
     expect(main.getAttribute('id')).toBe('main-content');
-    expect(main.className).toContain('pb-24');
+    expect(main.className).toContain('pb-[calc(5.5rem+env(safe-area-inset-bottom))]');
+    expect(header.className).toContain('pt-[env(safe-area-inset-top)]');
+    expect(header.parentElement?.className).toContain('overflow-x-clip');
   });
 });
 
@@ -115,6 +117,7 @@ describe('DashboardShell (FE-004)', () => {
     expect(onVenueChange).toHaveBeenCalledWith('venue-caballito');
 
     expect(screen.getByText('Rol: Dueño')).not.toBeNull();
+    expect(screen.getByRole('banner').className).toContain('pt-[env(safe-area-inset-top)]');
 
     const desktopNav = screen.getByRole('navigation', { name: 'Secciones de gestión' });
     const agendaLink = within(desktopNav).getByRole('link', { name: 'Agenda Diaria' });

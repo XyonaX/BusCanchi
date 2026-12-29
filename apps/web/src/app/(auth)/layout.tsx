@@ -66,7 +66,7 @@ export default function AuthLayout({ children }: Readonly<{ children: ReactNode 
 
       {/* Right clean form column */}
       <div className="flex min-h-screen flex-col bg-surface-card lg:col-span-7 xl:col-span-6">
-        <header className="flex min-h-16 items-center justify-between px-4 sm:px-6 lg:justify-end lg:px-8">
+        <header className="flex min-h-16 items-center justify-between px-4 pt-[env(safe-area-inset-top)] sm:px-6 lg:justify-end lg:px-8">
           <div className="lg:hidden">
             <BrandLogo href="/" />
           </div>

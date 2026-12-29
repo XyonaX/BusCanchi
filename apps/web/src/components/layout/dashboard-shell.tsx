@@ -126,7 +126,7 @@ export function DashboardShell({
   }
 
   return (
-    <div className="flex min-h-screen overflow-x-hidden bg-surface-canvas text-text-primary">
+    <div className="flex min-h-screen overflow-x-clip bg-surface-canvas text-text-primary">
       <SkipLink targetId="dashboard-main-content" />
 
       {/* Desktop collapsible sidebar */}
@@ -225,7 +225,7 @@ export function DashboardShell({
             role="dialog"
             aria-modal="true"
             aria-label="Menú de gestión"
-            className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border-default bg-surface-card shadow-[var(--shadow-overlay)]"
+            className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border-default bg-surface-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-overlay)]"
           >
             <div className="flex min-h-16 items-center justify-between border-b border-border-default px-4">
               <BrandLogo href="/gestion" subtitle="Gestión" />
@@ -283,7 +283,7 @@ export function DashboardShell({
 
       {/* Main area with Topbar */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-border-default bg-surface-card">
+        <header className="sticky top-0 z-30 border-b border-border-default bg-surface-card pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
           <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
