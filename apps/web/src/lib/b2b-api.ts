@@ -11,6 +11,9 @@ import type {
   CreateVenueInput,
   DeleteCourtResultDto,
   InviteVenueMemberInput,
+  MercadoPagoOAuthDisconnectDto,
+  MercadoPagoOAuthStatusDto,
+  MercadoPagoOAuthUrlDto,
   MyVenueDto,
   OperatingHourDto,
   OrganizationDto,
@@ -325,6 +328,32 @@ export const b2bApi = {
   cancelRecurringSeries(seriesId: string): Promise<CancelRecurringSeriesResultDto> {
     return apiClient.delete<CancelRecurringSeriesResultDto>(
       `/recurring-series/${encodeURIComponent(seriesId)}`,
+    );
+  },
+
+  getOrganizationMpOAuthStatus(
+    organizationId: string,
+    signal?: AbortSignal,
+  ): Promise<MercadoPagoOAuthStatusDto> {
+    return apiClient.get<MercadoPagoOAuthStatusDto>(
+      `/organizations/${encodeURIComponent(organizationId)}/mercadopago/status`,
+      { signal },
+    );
+  },
+
+  createOrganizationMpOAuthUrl(
+    organizationId: string,
+    returnPath = '/gestion/sedes',
+  ): Promise<MercadoPagoOAuthUrlDto> {
+    return apiClient.post<MercadoPagoOAuthUrlDto>(
+      `/organizations/${encodeURIComponent(organizationId)}/mercadopago/oauth-url`,
+      { returnPath },
+    );
+  },
+
+  disconnectOrganizationMpOAuth(organizationId: string): Promise<MercadoPagoOAuthDisconnectDto> {
+    return apiClient.delete<MercadoPagoOAuthDisconnectDto>(
+      `/organizations/${encodeURIComponent(organizationId)}/mercadopago`,
     );
   },
 };

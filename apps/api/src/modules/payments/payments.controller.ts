@@ -1,7 +1,9 @@
 import type {
   BookingIdParams,
   CreateCheckoutPreferenceInput,
+  CreateMercadoPagoOAuthUrlInput,
   MercadoPagoWebhookBody,
+  OrganizationIdParams,
   RefundBookingInput,
 } from '@canchi/shared';
 import type { RequestHandler } from 'express';
@@ -14,6 +16,10 @@ export interface PaymentsController {
   createCheckoutPreference: RequestHandler;
   handleWebhook: RequestHandler;
   refundBooking: RequestHandler;
+  getOrganizationMpStatus: RequestHandler;
+  createOrganizationMpOAuthUrl: RequestHandler;
+  handleOAuthCallback: RequestHandler;
+  disconnectOrganizationMp: RequestHandler;
 }
 
 export function createPaymentsController(service: PaymentsService): PaymentsController {
@@ -66,6 +72,53 @@ export function createPaymentsController(service: PaymentsService): PaymentsCont
         amountCents: dto.amountCents,
         reason: dto.reason,
         idempotencyKey: req.get('idempotency-key') ?? undefined,
+      });
+      sendData(res, result, 200);
+    },
+
+    getOrganizationMpStatus: async (req, res) => {
+      const auth = getAuthContext(req);
+      const { organizationId } = getValidatedParams<OrganizationIdParams>(req);
+      const result = await service.getOrganizationMpOAuthStatus({
+        organizationId,
+        actorUserId: auth.userId,
+        actorPlatformRole: auth.platformRole,
+      });
+      sendData(res, result, 200);
+    },
+
+    createOrganizationMpOAuthUrl: async (req, res) => {
+      const auth = getAuthContext(req);
+      const { organizationId } = getValidatedParams<OrganizationIdParams>(req);
+      const dto = getValidatedBody<CreateMercadoPagoOAuthUrlInput>(req);
+      const result = await service.createOrganizationMpOAuthUrl({
+        organizationId,
+        actorUserId: auth.userId,
+        actorPlatformRole: auth.platformRole,
+        returnPath: dto.returnPath,
+      });
+      sendData(res, result, 201);
+    },
+
+    handleOAuthCallback: async (req, res) => {
+      const code = typeof req.query.code === 'string' ? req.query.code : undefined;
+      const state = typeof req.query.state === 'string' ? req.query.state : undefined;
+      const error = typeof req.query.error === 'string' ? req.query.error : undefined;
+      const { redirectUrl } = await service.handleOrganizationMpOAuthCallback({
+        code,
+        state,
+        error,
+      });
+      res.redirect(302, redirectUrl);
+    },
+
+    disconnectOrganizationMp: async (req, res) => {
+      const auth = getAuthContext(req);
+      const { organizationId } = getValidatedParams<OrganizationIdParams>(req);
+      const result = await service.disconnectOrganizationMpOAuth({
+        organizationId,
+        actorUserId: auth.userId,
+        actorPlatformRole: auth.platformRole,
       });
       sendData(res, result, 200);
     },

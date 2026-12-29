@@ -45,4 +45,37 @@ describe('parseEnv empty optional values handling', () => {
     });
     expect(prodParsed.RATE_LIMIT_AUTH_MAX).toBeUndefined();
   });
+
+  it('derives MP_OAUTH_REDIRECT_URI from API_PUBLIC_URL and enforces production OAuth encryption key', () => {
+    const renderSandbox = parseEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/canchi',
+      REDIS_URL: 'redis://localhost:6379',
+      JWT_ACCESS_SECRET: 'production_secret_with_more_than_32_characters',
+      WEB_URL: 'https://canchi.com.ar',
+      API_PUBLIC_URL: 'https://api.canchi.com.ar/',
+      MP_SANDBOX: 'true',
+      MP_CLIENT_ID: '8915571289680906',
+      MP_CLIENT_SECRET: 'mp_client_secret_test_value',
+      MP_TOKEN_ENCRYPTION_KEY: 'mp_token_encryption_key_min_32_chars_long',
+    });
+
+    expect(renderSandbox.API_PUBLIC_URL).toBe('https://api.canchi.com.ar');
+    expect(renderSandbox.MP_SANDBOX).toBe(true);
+    expect(renderSandbox.MP_OAUTH_REDIRECT_URI).toBe(
+      'https://api.canchi.com.ar/v1/payments/oauth/mercadopago/callback',
+    );
+
+    expect(() =>
+      parseEnv({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@localhost:5432/canchi',
+        REDIS_URL: 'redis://localhost:6379',
+        JWT_ACCESS_SECRET: 'production_secret_with_more_than_32_characters',
+        MP_CLIENT_ID: '8915571289680906',
+        MP_CLIENT_SECRET: 'mp_client_secret_test_value',
+        MP_TOKEN_ENCRYPTION_KEY: 'too-short',
+      }),
+    ).toThrow(/MP_TOKEN_ENCRYPTION_KEY must be at least 32 characters/);
+  });
 });

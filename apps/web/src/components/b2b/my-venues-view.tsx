@@ -1,6 +1,6 @@
 'use client';
 
-import { VenueStatus, type MyVenueDto } from '@canchi/shared';
+import { VenueRole, VenueStatus, type MyVenueDto } from '@canchi/shared';
 import {
   AlertCircle,
   BarChart3,
@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MercadoPagoOAuthCard } from '@/components/b2b/mp-oauth-card';
 import { VENUE_ROLE_LABELS } from '@/components/layout/navigation-config';
 import { Badge, Button, Card, Skeleton, type BadgeVariant } from '@/components/ui';
 import { b2bApi } from '@/lib/b2b-api';
@@ -63,6 +64,19 @@ export function MyVenuesView() {
     setActiveVenueId(venueId);
     router.push(href);
   }
+
+  const ownedOrganizations = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const venue of venues) {
+      if (venue.role === VenueRole.OWNER && !map.has(venue.organizationId)) {
+        map.set(venue.organizationId, venue.organizationName);
+      }
+    }
+    return Array.from(map.entries()).map(([organizationId, organizationName]) => ({
+      organizationId,
+      organizationName,
+    }));
+  }, [venues]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -136,93 +150,110 @@ export function MyVenuesView() {
           </Link>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {venues.map((venue) => {
-            const statusMeta = VENUE_STATUS_META[venue.status];
-            const locationText = [venue.neighborhood, venue.city, venue.province]
-              .filter(Boolean)
-              .join(', ');
+        <div className="flex flex-col gap-5">
+          {ownedOrganizations.length > 0 && (
+            <section
+              aria-label="Vinculación de cobros con Mercado Pago"
+              className="flex flex-col gap-3"
+            >
+              {ownedOrganizations.map((org) => (
+                <MercadoPagoOAuthCard
+                  key={org.organizationId}
+                  organizationId={org.organizationId}
+                  organizationName={org.organizationName}
+                />
+              ))}
+            </section>
+          )}
 
-            return (
-              <Card key={venue.id} className="flex h-full flex-col justify-between gap-4 p-5">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                        {venue.organizationName}
-                      </p>
-                      <h2 className="mt-0.5 truncate font-display text-xl font-bold text-text-primary">
-                        {venue.name}
-                      </h2>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {venues.map((venue) => {
+              const statusMeta = VENUE_STATUS_META[venue.status];
+              const locationText = [venue.neighborhood, venue.city, venue.province]
+                .filter(Boolean)
+                .join(', ');
+
+              return (
+                <Card key={venue.id} className="flex h-full flex-col justify-between gap-4 p-5">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                          {venue.organizationName}
+                        </p>
+                        <h2 className="mt-0.5 truncate font-display text-xl font-bold text-text-primary">
+                          {venue.name}
+                        </h2>
+                      </div>
+                      <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                     </div>
-                    <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-                  </div>
 
-                  <p className="flex items-start gap-2 text-sm text-text-secondary">
-                    <MapPin
-                      className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary-text"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {venue.address} — {locationText}
-                    </span>
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="info">{VENUE_ROLE_LABELS[venue.role]}</Badge>
-                    <Badge variant="neutral" className="tabular-nums">
-                      Seña {venue.depositPercent}%
-                    </Badge>
-                    <Badge variant="neutral" className="tabular-nums">
-                      Cancelación {venue.cancelNoticeHours}h
-                    </Badge>
-                  </div>
-
-                  {venue.status === VenueStatus.REJECTED && venue.rejectionReason && (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2 rounded-lg border border-status-danger-border bg-status-danger-bg px-3 py-2 text-xs text-status-danger-text"
-                    >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <p className="flex items-start gap-2 text-sm text-text-secondary">
+                      <MapPin
+                        className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary-text"
+                        aria-hidden="true"
+                      />
                       <span>
-                        <strong>Motivo del rechazo:</strong> {venue.rejectionReason}
+                        {venue.address} — {locationText}
                       </span>
-                    </div>
-                  )}
-                </div>
+                    </p>
 
-                <div className="flex flex-wrap items-center gap-2 border-t border-border-default pt-4">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    leftIcon={<LayoutGrid className="h-4 w-4" aria-hidden="true" />}
-                    onClick={() => handleOpenSection(venue.id, '/gestion/canchas')}
-                    className="min-h-12"
-                  >
-                    Canchas y fotos
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    leftIcon={<BarChart3 className="h-4 w-4" aria-hidden="true" />}
-                    onClick={() => handleOpenSection(venue.id, '/gestion/kpis')}
-                    className="min-h-12"
-                  >
-                    Ver KPIs
-                  </Button>
-                  {venue.status === VenueStatus.APPROVED && (
-                    <Link
-                      href={`/canchas/${venue.slug}`}
-                      className="inline-flex min-h-12 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-brand-secondary transition-colors hover:bg-surface-muted hover:text-brand-secondary-hover"
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="info">{VENUE_ROLE_LABELS[venue.role]}</Badge>
+                      <Badge variant="neutral" className="tabular-nums">
+                        Seña {venue.depositPercent}%
+                      </Badge>
+                      <Badge variant="neutral" className="tabular-nums">
+                        Cancelación {venue.cancelNoticeHours}h
+                      </Badge>
+                    </div>
+
+                    {venue.status === VenueStatus.REJECTED && venue.rejectionReason && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-lg border border-status-danger-border bg-status-danger-bg px-3 py-2 text-xs text-status-danger-text"
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          <strong>Motivo del rechazo:</strong> {venue.rejectionReason}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border-default pt-4">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      leftIcon={<LayoutGrid className="h-4 w-4" aria-hidden="true" />}
+                      onClick={() => handleOpenSection(venue.id, '/gestion/canchas')}
+                      className="min-h-12"
                     >
-                      <span>Ver ficha pública</span>
-                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
+                      Canchas y fotos
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      leftIcon={<BarChart3 className="h-4 w-4" aria-hidden="true" />}
+                      onClick={() => handleOpenSection(venue.id, '/gestion/kpis')}
+                      className="min-h-12"
+                    >
+                      Ver KPIs
+                    </Button>
+                    {venue.status === VenueStatus.APPROVED && (
+                      <Link
+                        href={`/canchas/${venue.slug}`}
+                        className="inline-flex min-h-12 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-brand-secondary transition-colors hover:bg-surface-muted hover:text-brand-secondary-hover"
+                      >
+                        <span>Ver ficha pública</span>
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

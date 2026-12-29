@@ -164,14 +164,21 @@ model RefreshToken {
 }
 
 model Organization {
-  id        String             @id @default(uuid()) @db.Uuid
-  name      String
-  legalName String?
-  cuit      String             @unique
-  ownerId   String             @db.Uuid
-  status    OrganizationStatus @default(APPROVED)
-  createdAt DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime           @updatedAt @db.Timestamptz(3)
+  id                String             @id @default(uuid()) @db.Uuid
+  name              String
+  legalName         String?
+  cuit              String             @unique
+  ownerId           String             @db.Uuid
+  status            OrganizationStatus @default(APPROVED)
+  mpUserId          String?
+  mpPublicKey       String?
+  mpAccessTokenEnc  String?
+  mpRefreshTokenEnc String?
+  mpTokenExpiresAt  DateTime?          @db.Timestamptz(3)
+  mpLiveMode        Boolean?
+  mpConnectedAt     DateTime?          @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
 
   owner     User          @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   venues    Venue[]
@@ -179,6 +186,7 @@ model Organization {
   auditLogs AuditLog[]
 
   @@index([ownerId])
+  @@index([mpUserId])
 }
 
 model Venue {

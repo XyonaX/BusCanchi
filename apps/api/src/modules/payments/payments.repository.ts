@@ -92,6 +92,36 @@ export interface ApplyWebhookPaymentResult {
   duplicate: boolean;
   bookingStatus: BookingStatus;
   paymentStatus: PaymentStatus;
+  statusChanged?: boolean;
+  venueId?: string;
+  courtId?: string;
+  startsAt?: Date;
+  endsAt?: Date;
+}
+
+export interface OrganizationMpOAuthRecord {
+  organizationId: string;
+  ownerId: string;
+  mpUserId: string | null;
+  mpPublicKey: string | null;
+  mpAccessTokenEnc: string | null;
+  mpRefreshTokenEnc: string | null;
+  mpTokenExpiresAt: Date | null;
+  mpLiveMode: boolean | null;
+  mpConnectedAt: Date | null;
+}
+
+export interface SaveOrganizationMpOAuthInput {
+  organizationId: string;
+  actorUserId?: string;
+  mpUserId: string;
+  mpPublicKey: string | null;
+  mpAccessTokenEnc: string;
+  mpRefreshTokenEnc: string | null;
+  mpTokenExpiresAt: Date;
+  mpLiveMode: boolean | null;
+  connectedAt?: Date;
+  recordAudit?: boolean;
 }
 
 export interface PaymentsRepository {
@@ -106,6 +136,10 @@ export interface PaymentsRepository {
   findPaymentByExternalId(externalPaymentId: string): Promise<PaymentRecord | null>;
   applyWebhookPayment(input: ApplyWebhookPaymentInput): Promise<ApplyWebhookPaymentResult>;
   recordRefundTransaction(input: RecordRefundInput): Promise<RecordRefundResult>;
+  findOrganizationMpOAuth(organizationId: string): Promise<OrganizationMpOAuthRecord | null>;
+  findOrganizationMpOAuthByMpUserId(mpUserId: string): Promise<OrganizationMpOAuthRecord | null>;
+  saveOrganizationMpOAuth(input: SaveOrganizationMpOAuthInput): Promise<OrganizationMpOAuthRecord>;
+  clearOrganizationMpOAuth(input: { organizationId: string; actorUserId: string }): Promise<void>;
 }
 
 export class PrismaPaymentsRepository implements PaymentsRepository {
@@ -269,6 +303,14 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
 
       const booking = await tx.booking.findUnique({
         where: { id: input.bookingId },
+        include: {
+          court: {
+            select: {
+              id: true,
+              venueId: true,
+            },
+          },
+        },
       });
 
       if (!booking) {
@@ -280,6 +322,11 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
           duplicate: true,
           bookingStatus: booking.status as BookingStatus,
           paymentStatus: existing.status as PaymentStatus,
+          statusChanged: false,
+          venueId: booking.court.venueId,
+          courtId: booking.court.id,
+          startsAt: booking.startsAt,
+          endsAt: booking.endsAt,
         };
       }
 
@@ -308,12 +355,14 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
       }
 
       let nextBookingStatus = booking.status as BookingStatus;
+      let statusChanged = false;
 
       if (
         input.mappedStatus === PaymentStatus.APPROVED &&
         booking.status === BookingStatus.PENDING_PAYMENT
       ) {
         nextBookingStatus = BookingStatus.CONFIRMED;
+        statusChanged = true;
         await tx.booking.update({
           where: { id: booking.id },
           data: {
@@ -326,6 +375,7 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
         booking.status === BookingStatus.CONFIRMED
       ) {
         nextBookingStatus = BookingStatus.REFUNDED;
+        statusChanged = true;
         await tx.booking.update({
           where: { id: booking.id },
           data: { status: BookingStatus.REFUNDED },
@@ -336,6 +386,11 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
         duplicate: false,
         bookingStatus: nextBookingStatus,
         paymentStatus: input.mappedStatus,
+        statusChanged,
+        venueId: booking.court.venueId,
+        courtId: booking.court.id,
+        startsAt: booking.startsAt,
+        endsAt: booking.endsAt,
       };
     });
   }
@@ -467,12 +522,175 @@ export class PrismaPaymentsRepository implements PaymentsRepository {
       };
     });
   }
+
+  async findOrganizationMpOAuth(organizationId: string): Promise<OrganizationMpOAuthRecord | null> {
+    const row = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        ownerId: true,
+        mpUserId: true,
+        mpPublicKey: true,
+        mpAccessTokenEnc: true,
+        mpRefreshTokenEnc: true,
+        mpTokenExpiresAt: true,
+        mpLiveMode: true,
+        mpConnectedAt: true,
+      },
+    });
+    if (!row) return null;
+    return {
+      organizationId: row.id,
+      ownerId: row.ownerId,
+      mpUserId: row.mpUserId,
+      mpPublicKey: row.mpPublicKey,
+      mpAccessTokenEnc: row.mpAccessTokenEnc,
+      mpRefreshTokenEnc: row.mpRefreshTokenEnc,
+      mpTokenExpiresAt: row.mpTokenExpiresAt,
+      mpLiveMode: row.mpLiveMode,
+      mpConnectedAt: row.mpConnectedAt,
+    };
+  }
+
+  async findOrganizationMpOAuthByMpUserId(
+    mpUserId: string,
+  ): Promise<OrganizationMpOAuthRecord | null> {
+    const row = await this.prisma.organization.findFirst({
+      where: { mpUserId },
+      orderBy: { mpConnectedAt: 'desc' },
+      select: {
+        id: true,
+        ownerId: true,
+        mpUserId: true,
+        mpPublicKey: true,
+        mpAccessTokenEnc: true,
+        mpRefreshTokenEnc: true,
+        mpTokenExpiresAt: true,
+        mpLiveMode: true,
+        mpConnectedAt: true,
+      },
+    });
+    if (!row) return null;
+    return {
+      organizationId: row.id,
+      ownerId: row.ownerId,
+      mpUserId: row.mpUserId,
+      mpPublicKey: row.mpPublicKey,
+      mpAccessTokenEnc: row.mpAccessTokenEnc,
+      mpRefreshTokenEnc: row.mpRefreshTokenEnc,
+      mpTokenExpiresAt: row.mpTokenExpiresAt,
+      mpLiveMode: row.mpLiveMode,
+      mpConnectedAt: row.mpConnectedAt,
+    };
+  }
+
+  async saveOrganizationMpOAuth(
+    input: SaveOrganizationMpOAuthInput,
+  ): Promise<OrganizationMpOAuthRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.organization.update({
+        where: { id: input.organizationId },
+        data: {
+          mpUserId: input.mpUserId,
+          mpPublicKey: input.mpPublicKey,
+          mpAccessTokenEnc: input.mpAccessTokenEnc,
+          mpRefreshTokenEnc: input.mpRefreshTokenEnc,
+          mpTokenExpiresAt: input.mpTokenExpiresAt,
+          mpLiveMode: input.mpLiveMode,
+          ...(input.connectedAt ? { mpConnectedAt: input.connectedAt } : {}),
+        },
+        select: {
+          id: true,
+          ownerId: true,
+          mpUserId: true,
+          mpPublicKey: true,
+          mpAccessTokenEnc: true,
+          mpRefreshTokenEnc: true,
+          mpTokenExpiresAt: true,
+          mpLiveMode: true,
+          mpConnectedAt: true,
+        },
+      });
+
+      if (input.recordAudit !== false) {
+        await tx.auditLog.create({
+          data: {
+            actorId: input.actorUserId ?? null,
+            organizationId: input.organizationId,
+            entityType: 'Organization',
+            entityId: input.organizationId,
+            action: 'ORGANIZATION_MP_OAUTH_CONNECTED',
+            newState: {
+              mpUserId: input.mpUserId,
+              mpLiveMode: input.mpLiveMode,
+              mpTokenExpiresAt: input.mpTokenExpiresAt.toISOString(),
+            },
+          },
+        });
+      }
+
+      return {
+        organizationId: updated.id,
+        ownerId: updated.ownerId,
+        mpUserId: updated.mpUserId,
+        mpPublicKey: updated.mpPublicKey,
+        mpAccessTokenEnc: updated.mpAccessTokenEnc,
+        mpRefreshTokenEnc: updated.mpRefreshTokenEnc,
+        mpTokenExpiresAt: updated.mpTokenExpiresAt,
+        mpLiveMode: updated.mpLiveMode,
+        mpConnectedAt: updated.mpConnectedAt,
+      };
+    });
+  }
+
+  async clearOrganizationMpOAuth(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.organization.findUnique({
+        where: { id: input.organizationId },
+        select: { mpUserId: true, mpLiveMode: true },
+      });
+
+      await tx.organization.update({
+        where: { id: input.organizationId },
+        data: {
+          mpUserId: null,
+          mpPublicKey: null,
+          mpAccessTokenEnc: null,
+          mpRefreshTokenEnc: null,
+          mpTokenExpiresAt: null,
+          mpLiveMode: null,
+          mpConnectedAt: null,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: input.actorUserId,
+          organizationId: input.organizationId,
+          entityType: 'Organization',
+          entityId: input.organizationId,
+          action: 'ORGANIZATION_MP_OAUTH_DISCONNECTED',
+          previousState: {
+            mpUserId: existing?.mpUserId ?? null,
+            mpLiveMode: existing?.mpLiveMode ?? null,
+          },
+          newState: {
+            connected: false,
+          },
+        },
+      });
+    });
+  }
 }
 
 export class InMemoryPaymentsRepository implements PaymentsRepository {
   public readonly bookings = new Map<string, PayableBookingRecord>();
   public readonly payments: PaymentRecord[] = [];
   public readonly auditLogs: Array<Record<string, unknown>> = [];
+  public readonly organizationMpOAuth = new Map<string, OrganizationMpOAuthRecord>();
 
   async findBookingForCheckout(bookingId: string): Promise<PayableBookingRecord | null> {
     return this.bookings.get(bookingId) ?? null;
@@ -539,6 +757,11 @@ export class InMemoryPaymentsRepository implements PaymentsRepository {
         duplicate: true,
         bookingStatus: booking.status,
         paymentStatus: existing.status,
+        statusChanged: false,
+        venueId: booking.venueId,
+        courtId: booking.courtId,
+        startsAt: booking.startsAt,
+        endsAt: booking.endsAt,
       };
     }
 
@@ -560,23 +783,31 @@ export class InMemoryPaymentsRepository implements PaymentsRepository {
       });
     }
 
+    let statusChanged = false;
     if (
       input.mappedStatus === PaymentStatus.APPROVED &&
       booking.status === BookingStatus.PENDING_PAYMENT
     ) {
       booking.status = BookingStatus.CONFIRMED;
       booking.paidOnlineCents += input.amountCents;
+      statusChanged = true;
     } else if (
       input.mappedStatus === PaymentStatus.REFUNDED &&
       booking.status === BookingStatus.CONFIRMED
     ) {
       booking.status = BookingStatus.REFUNDED;
+      statusChanged = true;
     }
 
     return {
       duplicate: false,
       bookingStatus: booking.status,
       paymentStatus: input.mappedStatus,
+      statusChanged,
+      venueId: booking.venueId,
+      courtId: booking.courtId,
+      startsAt: booking.startsAt,
+      endsAt: booking.endsAt,
     };
   }
 
@@ -684,5 +915,88 @@ export class InMemoryPaymentsRepository implements PaymentsRepository {
       totalRefundedCents: nextTotalRefunded,
       payment: { ...createdRefund },
     };
+  }
+
+  async findOrganizationMpOAuth(organizationId: string): Promise<OrganizationMpOAuthRecord | null> {
+    const found = this.organizationMpOAuth.get(organizationId);
+    return found ? { ...found } : null;
+  }
+
+  async findOrganizationMpOAuthByMpUserId(
+    mpUserId: string,
+  ): Promise<OrganizationMpOAuthRecord | null> {
+    for (const record of this.organizationMpOAuth.values()) {
+      if (record.mpUserId === mpUserId) {
+        return { ...record };
+      }
+    }
+    return null;
+  }
+
+  async saveOrganizationMpOAuth(
+    input: SaveOrganizationMpOAuthInput,
+  ): Promise<OrganizationMpOAuthRecord> {
+    const existing = this.organizationMpOAuth.get(input.organizationId);
+    const updated: OrganizationMpOAuthRecord = {
+      organizationId: input.organizationId,
+      ownerId: existing?.ownerId ?? input.actorUserId ?? randomUUID(),
+      mpUserId: input.mpUserId,
+      mpPublicKey: input.mpPublicKey,
+      mpAccessTokenEnc: input.mpAccessTokenEnc,
+      mpRefreshTokenEnc: input.mpRefreshTokenEnc,
+      mpTokenExpiresAt: input.mpTokenExpiresAt,
+      mpLiveMode: input.mpLiveMode,
+      mpConnectedAt: input.connectedAt ?? existing?.mpConnectedAt ?? new Date(),
+    };
+    this.organizationMpOAuth.set(input.organizationId, updated);
+
+    if (input.recordAudit !== false) {
+      this.auditLogs.push({
+        actorId: input.actorUserId ?? null,
+        organizationId: input.organizationId,
+        entityType: 'Organization',
+        entityId: input.organizationId,
+        action: 'ORGANIZATION_MP_OAUTH_CONNECTED',
+        newState: {
+          mpUserId: input.mpUserId,
+          mpLiveMode: input.mpLiveMode,
+          mpTokenExpiresAt: input.mpTokenExpiresAt.toISOString(),
+        },
+      });
+    }
+
+    return { ...updated };
+  }
+
+  async clearOrganizationMpOAuth(input: {
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<void> {
+    const existing = this.organizationMpOAuth.get(input.organizationId);
+    if (!existing) return;
+
+    this.organizationMpOAuth.set(input.organizationId, {
+      ...existing,
+      mpUserId: null,
+      mpPublicKey: null,
+      mpAccessTokenEnc: null,
+      mpRefreshTokenEnc: null,
+      mpTokenExpiresAt: null,
+      mpLiveMode: null,
+      mpConnectedAt: null,
+    });
+
+    this.auditLogs.push({
+      actorId: input.actorUserId,
+      organizationId: input.organizationId,
+      entityType: 'Organization',
+      entityId: input.organizationId,
+      action: 'ORGANIZATION_MP_OAUTH_DISCONNECTED',
+      previousState: {
+        mpUserId: existing.mpUserId,
+        mpLiveMode: existing.mpLiveMode,
+      },
+      newState: { connected: false },
+    });
   }
 }
