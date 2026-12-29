@@ -25,7 +25,7 @@ export function buildContentSecurityPolicy(options: BuildSecurityHeadersOptions)
     "frame-src 'self' https://www.openstreetmap.org",
     "object-src 'none'",
     "form-action 'self'",
-    `img-src 'self' data: blob: http://localhost:9000 http://127.0.0.1:9000 https://*.amazonaws.com https://*.cloudfront.net https://*.tile.openstreetmap.org${extraImgHost}`,
+    `img-src 'self' data: blob: http://localhost:9000 http://127.0.0.1:9000 https://*.amazonaws.com https://*.cloudfront.net https://tile.openstreetmap.org https://*.tile.openstreetmap.org${extraImgHost}`,
     "font-src 'self' data:",
     "style-src 'self' 'unsafe-inline'",
     `script-src 'self' 'unsafe-inline'${scriptEval}`,

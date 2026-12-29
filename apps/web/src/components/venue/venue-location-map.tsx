@@ -1,5 +1,24 @@
+'use client';
+
 import type { PublicVenueDetailDto } from '@canchi/shared';
 import { ExternalLink, MapPin, MessageCircle } from 'lucide-react';
+import dynamic from 'next/dynamic';
+
+const VenueLocationLeafletMap = dynamic(
+  () => import('./venue-location-leaflet-map').then((m) => m.VenueLocationLeafletMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-label="Cargando mapa"
+        className="flex h-56 w-full items-center justify-center bg-surface-muted text-xs font-medium text-text-secondary"
+      >
+        Cargando mapa...
+      </div>
+    ),
+  },
+);
 
 export interface VenueLocationMapProps {
   venue: Pick<
@@ -16,13 +35,6 @@ export interface VenueLocationMapProps {
 }
 
 export function VenueLocationMap({ venue }: VenueLocationMapProps) {
-  const delta = 0.008;
-  const minLng = (venue.longitude - delta).toFixed(5);
-  const minLat = (venue.latitude - delta).toFixed(5);
-  const maxLng = (venue.longitude + delta).toFixed(5);
-  const maxLat = (venue.latitude + delta).toFixed(5);
-
-  const osmEmbedUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${minLng}%2C${minLat}%2C${maxLng}%2C${maxLat}&layer=mapnik&marker=${venue.latitude}%2C${venue.longitude}`;
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${venue.latitude},${venue.longitude}`,
   )}`;
@@ -53,12 +65,11 @@ export function VenueLocationMap({ venue }: VenueLocationMapProps) {
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border-default bg-surface-muted">
-        <iframe
-          title={`Mapa de ubicación de ${venue.name}`}
-          src={osmEmbedUrl}
-          loading="lazy"
-          referrerPolicy="no-referrer-when-downgrade"
-          className="h-56 w-full border-0"
+        <VenueLocationLeafletMap
+          latitude={venue.latitude}
+          longitude={venue.longitude}
+          venueName={venue.name}
+          address={venue.address}
         />
       </div>
 

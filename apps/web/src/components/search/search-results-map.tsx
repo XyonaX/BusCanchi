@@ -79,7 +79,7 @@ export function SearchResultsMap({
       scrollWheelZoom: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
@@ -107,7 +107,21 @@ export function SearchResultsMap({
     mapRef.current = map;
     markersLayerRef.current = markersLayer;
 
+    const frameId = requestAnimationFrame(() => {
+      map.invalidateSize();
+    });
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            map.invalidateSize();
+          })
+        : null;
+    resizeObserver?.observe(container);
+
     return () => {
+      cancelAnimationFrame(frameId);
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       markersLayerRef.current = null;
