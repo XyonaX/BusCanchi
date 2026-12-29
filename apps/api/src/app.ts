@@ -65,12 +65,17 @@ import {
 } from './modules/recurring-series/recurring-series.routes';
 import { RecurringSeriesService } from './modules/recurring-series/recurring-series.service';
 import {
-  HttpMercadoPagoGateway,
-  MockMercadoPagoGateway,
-  NoopSellerTokenResolver,
-} from './modules/payments/payment-gateway';
+  HttpMercadoPagoOAuthClient,
+  InMemoryMpOAuthStateStore,
+  RedisMpOAuthStateStore,
+  UnconfiguredMercadoPagoOAuthClient,
+  type MercadoPagoOAuthClient,
+  type MpOAuthStateStore,
+} from './modules/payments/mp-oauth';
+import { HttpMercadoPagoGateway, MockMercadoPagoGateway } from './modules/payments/payment-gateway';
 import { createPaymentsController } from './modules/payments/payments.controller';
 import { PrismaPaymentsRepository } from './modules/payments/payments.repository';
+import { RepositorySellerTokenResolver } from './modules/payments/seller-token-resolver';
 import { createNotificationsController } from './modules/notifications/notifications.controller';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes';
 import { NotificationsService } from './modules/notifications/notifications.service';
@@ -79,6 +84,7 @@ import { VapidWebPushTransport } from './modules/notifications/web-push.transpor
 import {
   createBookingRefundRouter,
   createMercadoPagoWebhookRouter,
+  createOrganizationMercadoPagoRouter,
   createPaymentsRouter,
 } from './modules/payments/payments.routes';
 import { PaymentsService } from './modules/payments/payments.service';
@@ -164,6 +170,8 @@ export interface CreateAppOptions {
   receiptsService?: ReceiptsService | false;
   receiptStorage?: ReceiptStorage;
   paymentsService?: PaymentsService | false;
+  mpOAuthClient?: MercadoPagoOAuthClient;
+  mpOAuthStateStore?: MpOAuthStateStore;
   notificationsService?: NotificationsService | false;
   recurringSeriesService?: RecurringSeriesService | false;
   openMatchesService?: OpenMatchesService | false;
@@ -398,30 +406,58 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
     let activePaymentsService: PaymentsService | undefined;
     if (options.paymentsService !== false) {
+      const paymentsRepo = new PrismaPaymentsRepository();
       const activeGateway = env.MP_ACCESS_TOKEN
         ? new HttpMercadoPagoGateway({ platformAccessToken: env.MP_ACCESS_TOKEN })
         : new MockMercadoPagoGateway();
+      const activeMpOAuthClient =
+        options.mpOAuthClient ??
+        (env.MP_CLIENT_ID && env.MP_CLIENT_SECRET
+          ? new HttpMercadoPagoOAuthClient({
+              clientId: env.MP_CLIENT_ID,
+              clientSecret: env.MP_CLIENT_SECRET,
+              redirectUri: env.MP_OAUTH_REDIRECT_URI,
+            })
+          : new UnconfiguredMercadoPagoOAuthClient());
+      const activeMpOAuthStateStore =
+        options.mpOAuthStateStore ??
+        (env.NODE_ENV === 'test' ? new InMemoryMpOAuthStateStore() : new RedisMpOAuthStateStore());
+      const sellerTokenResolver = new RepositorySellerTokenResolver({
+        repo: paymentsRepo,
+        oauthClient: activeMpOAuthClient,
+        encryptionKey: env.MP_TOKEN_ENCRYPTION_KEY,
+        logger: appLogger,
+      });
+
       activePaymentsService =
         options.paymentsService ??
         new PaymentsService(
-          new PrismaPaymentsRepository(),
+          paymentsRepo,
           activeGateway,
-          new NoopSellerTokenResolver(),
+          sellerTokenResolver,
           {
             webUrl: env.WEB_URL,
-            apiPublicUrl: env.WEB_URL,
+            apiPublicUrl: env.API_PUBLIC_URL,
             webhookSecret: env.MP_WEBHOOK_SECRET,
             marketplaceFeePercent: env.MP_MARKETPLACE_FEE_PERCENT,
+            sandboxMode: env.MP_SANDBOX,
+            tokenEncryptionKey: env.MP_TOKEN_ENCRYPTION_KEY,
           },
           () => new Date(),
           activeRbacRepo,
           activeSlotLock,
           activeAvailabilityCache,
           activeKpisCache,
+          activeMpOAuthClient,
+          activeMpOAuthStateStore,
+          appLogger,
         );
       const paymentsController = createPaymentsController(activePaymentsService);
+      const mpWebhookRouter = createMercadoPagoWebhookRouter(paymentsController);
       app.use('/v1/payments', createPaymentsRouter(paymentsController));
-      app.use('/v1/webhooks/mercadopago', createMercadoPagoWebhookRouter(paymentsController));
+      app.use('/v1/payments/webhooks/mercadopago', mpWebhookRouter);
+      app.use('/v1/webhooks/mercadopago', mpWebhookRouter);
+      app.use('/v1/organizations', createOrganizationMercadoPagoRouter(paymentsController));
       app.use('/v1/bookings', createBookingRefundRouter(paymentsController));
     }
 
