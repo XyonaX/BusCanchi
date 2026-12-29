@@ -64,7 +64,12 @@ export function VenueLocationMap({ venue }: VenueLocationMapProps) {
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border-default bg-surface-muted">
+      <div
+        role="region"
+        title={`Mapa de ubicación de ${venue.name}`}
+        aria-label={`Mapa de ubicación de ${venue.name}`}
+        className="overflow-hidden rounded-xl border border-border-default bg-surface-muted"
+      >
         <VenueLocationLeafletMap
           latitude={venue.latitude}
           longitude={venue.longitude}

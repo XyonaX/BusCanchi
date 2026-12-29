@@ -117,11 +117,7 @@ export function VenueLocationLeafletMap({
   }
 
   return (
-    <div
-      title={`Mapa de ubicación de ${venueName}`}
-      aria-label={`Mapa de ubicación de ${venueName}`}
-      className="relative h-56 w-full"
-    >
+    <div className="relative h-56 w-full">
       <div ref={containerRef} className="h-full w-full" />
       <button
         type="button"
