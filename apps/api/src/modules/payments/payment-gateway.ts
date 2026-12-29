@@ -69,6 +69,7 @@ export interface PaymentGateway {
  */
 export interface SellerTokenResolver {
   resolveSellerAccessToken(organizationId: string): Promise<string | undefined>;
+  resolveSellerAccessTokenByMpUserId?(mpUserId: string): Promise<string | undefined>;
 }
 
 export class NoopSellerTokenResolver implements SellerTokenResolver {
@@ -160,7 +161,7 @@ export class HttpMercadoPagoGateway implements PaymentGateway {
     sellerAccessToken?: string,
   ): Promise<ExternalPaymentDetails> {
     const activeToken = sellerAccessToken ?? this.platformAccessToken;
-    const response = await fetch(
+    let response = await fetch(
       `${this.apiBaseUrl}/v1/payments/${encodeURIComponent(externalPaymentId)}`,
       {
         method: 'GET',
@@ -169,6 +170,28 @@ export class HttpMercadoPagoGateway implements PaymentGateway {
         },
       },
     );
+
+    if (
+      !response.ok &&
+      sellerAccessToken &&
+      this.platformAccessToken &&
+      sellerAccessToken !== this.platformAccessToken &&
+      (response.status === 401 || response.status === 403 || response.status === 404)
+    ) {
+      response = await fetch(
+        `${this.apiBaseUrl}/v1/payments/${encodeURIComponent(externalPaymentId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${this.platformAccessToken}`,
+          },
+        },
+      );
+    }
+
+    if (response.status === 404) {
+      throw AppError.notFound('External payment not found on Mercado Pago', 'mp_payment_not_found');
+    }
 
     if (!response.ok) {
       throw AppError.badGateway('Failed to retrieve payment details from Mercado Pago');

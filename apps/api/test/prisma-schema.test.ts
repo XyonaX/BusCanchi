@@ -113,6 +113,20 @@ describe('Prisma 6 schema, enum parity & PostGIS migration contract (BE-004)', (
     expect(sql).toContain('VenueDailyStats_dayOfWeek_check');
   });
 
+  it('defines Organization Mercado Pago OAuth columns and mpUserId index (BE-027)', () => {
+    const mpOAuthPath = path.resolve(
+      __dirname,
+      '../prisma/migrations/20261228203000_organization_mercadopago_oauth/migration.sql',
+    );
+    const sql = fs.readFileSync(mpOAuthPath, 'utf-8');
+
+    expect(sql).toContain('ALTER TABLE "Organization"');
+    expect(sql).toContain('ADD COLUMN "mpUserId" TEXT');
+    expect(sql).toContain('ADD COLUMN "mpAccessTokenEnc" TEXT');
+    expect(sql).toContain('ADD COLUMN "mpRefreshTokenEnc" TEXT');
+    expect(sql).toContain('CREATE INDEX "Organization_mpUserId_idx" ON "Organization"("mpUserId")');
+  });
+
   it('includes postgis, btree_gist, GIST index, and booking_no_overlap_active EXCLUDE constraint in initial migration', () => {
     const migrationPath = path.resolve(
       __dirname,

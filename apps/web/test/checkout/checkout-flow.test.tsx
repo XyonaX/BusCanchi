@@ -193,4 +193,32 @@ describe('CheckoutView (FE-015)', () => {
     });
     expect(screen.getByText('Esta reserva no está disponible para pago')).toBeTruthy();
   });
+
+  it('prefers sandbox checkoutUrl when sandboxMode is enabled and blocks tampered sandbox URLs', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(bookingsApi, 'getById').mockResolvedValueOnce(SAMPLE_BOOKING);
+    vi.spyOn(paymentsApi, 'createCheckoutPreference').mockResolvedValueOnce({
+      bookingId: SAMPLE_BOOKING.id,
+      paymentId: 'pay-sbx',
+      preferenceId: 'pref-sbx',
+      initPoint: 'https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=pref-sbx',
+      sandboxInitPoint: 'https://evil.attacker.example/sandbox',
+      checkoutUrl: 'https://evil.attacker.example/sandbox',
+      sandboxMode: true,
+      amountCents: 900_000,
+      marketplaceFeeCents: 45_000,
+      currency: 'ARS',
+      mode: 'marketplace',
+      expiresAt: SAMPLE_BOOKING.expiresAt!,
+    });
+
+    render(<CheckoutView bookingId={SAMPLE_BOOKING.id} />);
+    await screen.findByText('Confirmá tu reserva');
+
+    await user.click(screen.getByRole('button', { name: /pagar con mercado pago/i }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'No pudimos validar el enlace de pago',
+    );
+  });
 });

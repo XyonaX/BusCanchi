@@ -39,6 +39,17 @@ const envSchema = z
     LOG_LEVEL: z.preprocess(emptyToUndefined, logLevelSchema.optional()),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     WEB_URL: z.string().url().default('http://localhost:3000'),
+    API_PUBLIC_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .url()
+        .refine(
+          (value) => value.startsWith('http://') || value.startsWith('https://'),
+          'API_PUBLIC_URL must use http:// or https://',
+        )
+        .optional(),
+    ),
     TRUST_PROXY: z.string().optional(),
     RATE_LIMIT_AUTH_MAX: z.preprocess(
       emptyToUndefined,
@@ -74,12 +85,26 @@ const envSchema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
     EMAIL_FROM: z.string().min(1).default('Canchi <no-reply@canchi.local>'),
-    MP_ACCESS_TOKEN: z.string().optional(),
-    MP_CLIENT_ID: z.string().optional(),
-    MP_CLIENT_SECRET: z.string().optional(),
-    MP_WEBHOOK_SECRET: z.string().optional(),
+    MP_SANDBOX: z
+      .preprocess(emptyToUndefined, z.enum(['true', 'false']).optional())
+      .transform((value) => value === 'true'),
+    MP_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    MP_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    MP_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    MP_OAUTH_REDIRECT_URI: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .url()
+        .refine(
+          (value) => value.startsWith('http://') || value.startsWith('https://'),
+          'MP_OAUTH_REDIRECT_URI must use http:// or https://',
+        )
+        .optional(),
+    ),
+    MP_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     MP_MARKETPLACE_FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
-    MP_TOKEN_ENCRYPTION_KEY: z.string().optional(),
+    MP_TOKEN_ENCRYPTION_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     SUPABASE_URL: z.preprocess(
       emptyToUndefined,
       z
@@ -141,7 +166,41 @@ const envSchema = z
       });
     }
 
+    if (Boolean(val.MP_CLIENT_ID) !== Boolean(val.MP_CLIENT_SECRET)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MP_CLIENT_ID'],
+        message: 'Both MP_CLIENT_ID and MP_CLIENT_SECRET must be provided together',
+      });
+    }
+
     if (val.NODE_ENV === 'production') {
+      if (val.API_PUBLIC_URL && !val.API_PUBLIC_URL.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['API_PUBLIC_URL'],
+          message: 'API_PUBLIC_URL must use https:// in production',
+        });
+      }
+      if (val.MP_OAUTH_REDIRECT_URI && !val.MP_OAUTH_REDIRECT_URI.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MP_OAUTH_REDIRECT_URI'],
+          message: 'MP_OAUTH_REDIRECT_URI must use https:// in production',
+        });
+      }
+      if (
+        val.MP_CLIENT_ID &&
+        val.MP_CLIENT_SECRET &&
+        (!val.MP_TOKEN_ENCRYPTION_KEY || val.MP_TOKEN_ENCRYPTION_KEY.length < 32)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MP_TOKEN_ENCRYPTION_KEY'],
+          message:
+            'MP_TOKEN_ENCRYPTION_KEY must be at least 32 characters in production when Mercado Pago OAuth is enabled',
+        });
+      }
       if (!val.DATABASE_URL) {
         ctx.addIssue({
           code: 'custom',
@@ -190,11 +249,17 @@ const envSchema = z
       ]),
     ];
 
+    const resolvedApiPublicUrl = (
+      val.API_PUBLIC_URL ??
+      (val.NODE_ENV === 'production' ? val.WEB_URL : `http://localhost:${val.API_PORT}`)
+    ).replace(/\/+$/, '');
+
     return {
       NODE_ENV: val.NODE_ENV,
       LOG_LEVEL: val.LOG_LEVEL ?? defaultLogLevel,
       API_PORT: val.API_PORT,
       WEB_URL: val.WEB_URL,
+      API_PUBLIC_URL: resolvedApiPublicUrl,
       TRUST_PROXY: parseTrustProxy(val.TRUST_PROXY),
       // Strictly ignored in production so auth rate limiting can never be loosened via env override.
       RATE_LIMIT_AUTH_MAX: val.NODE_ENV === 'production' ? undefined : val.RATE_LIMIT_AUTH_MAX,
@@ -225,9 +290,13 @@ const envSchema = z
       SMTP_USER: val.SMTP_USER || undefined,
       SMTP_PASS: val.SMTP_PASS || undefined,
       EMAIL_FROM: val.EMAIL_FROM,
+      MP_SANDBOX: val.MP_SANDBOX,
       MP_ACCESS_TOKEN: val.MP_ACCESS_TOKEN || undefined,
       MP_CLIENT_ID: val.MP_CLIENT_ID || undefined,
       MP_CLIENT_SECRET: val.MP_CLIENT_SECRET || undefined,
+      MP_OAUTH_REDIRECT_URI:
+        val.MP_OAUTH_REDIRECT_URI ||
+        `${resolvedApiPublicUrl}/v1/payments/oauth/mercadopago/callback`,
       MP_WEBHOOK_SECRET: val.MP_WEBHOOK_SECRET || undefined,
       MP_MARKETPLACE_FEE_PERCENT: val.MP_MARKETPLACE_FEE_PERCENT,
       MP_TOKEN_ENCRYPTION_KEY: val.MP_TOKEN_ENCRYPTION_KEY || undefined,

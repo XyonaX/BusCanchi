@@ -13,6 +13,8 @@ export const mercadopagoWebhookBodySchema = z
     type: z.string().optional(),
     topic: z.string().optional(),
     action: z.string().optional(),
+    live_mode: z.boolean().optional(),
+    user_id: z.union([z.string(), z.number()]).optional(),
     data: z
       .object({
         id: z.union([z.string(), z.number()]),
@@ -29,11 +31,47 @@ export interface CheckoutPreferenceDto {
   preferenceId: string;
   initPoint: string;
   sandboxInitPoint: string;
+  checkoutUrl?: string;
+  sandboxMode?: boolean;
   amountCents: number;
   marketplaceFeeCents: number;
   currency: 'ARS';
   mode: 'marketplace' | 'platform';
   expiresAt: string;
+}
+
+export const organizationIdParamsSchema = z.object({
+  organizationId: z.string().uuid('Invalid organization identifier'),
+});
+
+export type OrganizationIdParams = z.output<typeof organizationIdParamsSchema>;
+
+export const createMercadoPagoOAuthUrlSchema = z.object({
+  returnPath: z.string().trim().max(256, 'returnPath must not exceed 256 characters').optional(),
+});
+
+export type CreateMercadoPagoOAuthUrlInput = z.output<typeof createMercadoPagoOAuthUrlSchema>;
+
+export interface MercadoPagoOAuthUrlDto {
+  authorizationUrl: string;
+  expiresAt: string;
+}
+
+export interface MercadoPagoOAuthStatusDto {
+  organizationId: string;
+  oauthConfigured: boolean;
+  sandboxMode: boolean;
+  connected: boolean;
+  mpUserId: string | null;
+  liveMode: boolean | null;
+  connectedAt: string | null;
+  tokenExpiresAt: string | null;
+  marketplaceFeePercent: number;
+}
+
+export interface MercadoPagoOAuthDisconnectDto {
+  organizationId: string;
+  disconnected: true;
 }
 
 export interface WebhookProcessResultDto {

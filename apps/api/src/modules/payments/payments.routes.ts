@@ -1,7 +1,9 @@
 import {
   bookingIdParamsSchema,
   createCheckoutPreferenceSchema,
+  createMercadoPagoOAuthUrlSchema,
   mercadopagoWebhookBodySchema,
+  organizationIdParamsSchema,
   refundBookingSchema,
 } from '@canchi/shared';
 import { Router } from 'express';
@@ -17,6 +19,36 @@ export function createPaymentsRouter(controller: PaymentsController): Router {
     requireAuth,
     validateBody(createCheckoutPreferenceSchema),
     controller.createCheckoutPreference,
+  );
+
+  router.get('/oauth/mercadopago/callback', controller.handleOAuthCallback);
+
+  return router;
+}
+
+export function createOrganizationMercadoPagoRouter(controller: PaymentsController): Router {
+  const router = Router();
+
+  router.get(
+    '/:organizationId/mercadopago/status',
+    requireAuth,
+    validateParams(organizationIdParamsSchema),
+    controller.getOrganizationMpStatus,
+  );
+
+  router.post(
+    '/:organizationId/mercadopago/oauth-url',
+    requireAuth,
+    validateParams(organizationIdParamsSchema),
+    validateBody(createMercadoPagoOAuthUrlSchema),
+    controller.createOrganizationMpOAuthUrl,
+  );
+
+  router.delete(
+    '/:organizationId/mercadopago',
+    requireAuth,
+    validateParams(organizationIdParamsSchema),
+    controller.disconnectOrganizationMp,
   );
 
   return router;

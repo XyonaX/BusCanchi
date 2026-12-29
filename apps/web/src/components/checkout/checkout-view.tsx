@@ -82,13 +82,16 @@ export function CheckoutView({ bookingId }: CheckoutViewProps) {
 
     try {
       const preference = await paymentsApi.createCheckoutPreference(booking.id);
-      if (!isSafeMercadoPagoUrl(preference.initPoint)) {
+      const targetUrl =
+        preference.checkoutUrl ??
+        (preference.sandboxMode ? preference.sandboxInitPoint : preference.initPoint);
+      if (!isSafeMercadoPagoUrl(targetUrl)) {
         setActionError(
           'No pudimos validar el enlace de pago de Mercado Pago. Reintentá en unos instantes.',
         );
         return;
       }
-      window.location.assign(preference.initPoint);
+      window.location.assign(targetUrl);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setIsExpired(true);
