@@ -30,7 +30,16 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { SPORT_LABELS } from '@/components/search/search-demo-data';
-import { Badge, Button, Input, Modal, Select, Skeleton, type ToastVariant } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Input,
+  Modal,
+  PhoneInputField,
+  Select,
+  Skeleton,
+  type ToastVariant,
+} from '@/components/ui';
 import {
   addDaysIsoDate,
   formatAgendaDateHeading,
@@ -40,6 +49,7 @@ import {
 import { ApiError } from '@/lib/api-client';
 import { b2bApi } from '@/lib/b2b-api';
 import { cn } from '@/lib/cn';
+import { validateOptionalPhone } from '@/lib/form-input-guards';
 import { getDayLabel } from '@/lib/pricing-preview';
 
 export interface RecurringSeriesFeedback {
@@ -287,9 +297,9 @@ export function RecurringSeriesModal({
     if (trimmedName.length < 2) {
       errors.guestName = 'Ingresá el nombre del jugador o grupo (mínimo 2 caracteres).';
     }
-    const trimmedPhone = guestPhone.trim();
-    if (trimmedPhone.length > 0 && trimmedPhone.length < 6) {
-      errors.guestPhone = 'El teléfono debe tener al menos 6 caracteres.';
+    const phoneError = validateOptionalPhone(guestPhone);
+    if (phoneError) {
+      errors.guestPhone = phoneError;
     }
 
     setFieldErrors(errors);
@@ -654,13 +664,21 @@ export function RecurringSeriesModal({
                   onChange={(e) => setGuestName(e.target.value)}
                   error={fieldErrors.guestName}
                 />
-                <Input
+                <PhoneInputField
                   label="Teléfono / WhatsApp (opcional)"
-                  placeholder="Ej: 1155554444"
+                  placeholder="11 5555-4444"
                   value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value)}
+                  onChange={(nextValue) => {
+                    setGuestPhone(nextValue);
+                    if (fieldErrors.guestPhone) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.guestPhone;
+                        return next;
+                      });
+                    }
+                  }}
                   error={fieldErrors.guestPhone}
-                  className="tabular-nums"
                 />
               </div>
 

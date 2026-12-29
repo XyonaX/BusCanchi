@@ -156,7 +156,10 @@ describe('PlayerProfileView (FE-019)', () => {
     expect(nameInput).toHaveValue('Martín Gómez');
     expect(emailInput).toHaveValue('martin@example.com');
     expect(emailInput).toBeDisabled();
-    expect(phoneInput).toHaveValue('+5491155551234');
+    // react-phone-number-input formats international E.164 with spaces
+    expect(String((phoneInput as HTMLInputElement).value).replace(/\s/g, '')).toBe(
+      '+5491155551234',
+    );
     expect(screen.getByRole('switch', { name: /notificaciones por email/i })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -167,14 +170,26 @@ describe('PlayerProfileView (FE-019)', () => {
     );
 
     await user.clear(nameInput);
-    await user.type(nameInput, 'A');
+    await user.type(nameInput, 'A123');
+    // Digits are stripped immediately so only "A" stays
+    expect(nameInput).toHaveValue('A');
+
     await user.clear(phoneInput);
-    await user.type(phoneInput, '123');
+    await user.type(phoneInput, '123abc');
+    // Letters are stripped immediately by react-phone-number-input
+    expect(String((phoneInput as HTMLInputElement).value)).not.toMatch(/[a-z]/i);
     await user.click(screen.getByRole('button', { name: /guardar cambios/i }));
 
     expect(await screen.findByText(/al menos 2 caracteres/i)).toBeInTheDocument();
-    expect(screen.getByText(/al menos 6 caracteres/i)).toBeInTheDocument();
+    expect(screen.getByText(/número de teléfono válido/i)).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('normalizes legacy local AR phone numbers without +54 when loading profile', () => {
+    renderProfile(makeUser({ phone: '3794831792' }));
+    const phoneInput = screen.getByLabelText(/teléfono \/ whatsapp/i) as HTMLInputElement;
+    expect(phoneInput.value).toMatch(/^\+54/);
+    expect(phoneInput.value.replace(/\D/g, '')).toContain('3794831792');
   });
 
   it('persists fullName updates and clearing phone as null with immediate toast feedback', async () => {

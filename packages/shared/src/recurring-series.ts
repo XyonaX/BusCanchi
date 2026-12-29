@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidPhoneNumberFormat } from './auth';
 import { isValidIsoCalendarDate } from './availability';
 import type { BookingSeriesStatus, BookingStatus, SportType } from './enums';
 
@@ -53,6 +54,7 @@ export const createRecurringSeriesSchema = z.object({
     .trim()
     .min(6, 'guestPhone must be at least 6 characters')
     .max(40, 'guestPhone must not exceed 40 characters')
+    .refine(isValidPhoneNumberFormat, 'guestPhone can only contain digits and valid formatting')
     .optional(),
   notes: z.string().trim().max(500, 'notes must not exceed 500 characters').optional(),
   skipConflicts: z.boolean().default(false),

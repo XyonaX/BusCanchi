@@ -207,4 +207,40 @@ describe('RegisterForm', () => {
       '/login?returnUrl=%2Fbuscar',
     );
   });
+
+  it('blocks digits in fullName, strips letters in phone, and rejects misspelled or invalid Gmail addresses', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <AuthProvider skipInitialHydration>
+        <RegisterForm />
+      </AuthProvider>,
+    );
+
+    const nameInput = screen.getByLabelText(/nombre completo/i);
+    await user.type(nameInput, 'Juan123 Pérez45');
+    expect(nameInput).toHaveValue('Juan Pérez');
+
+    const phoneInput = screen.getByLabelText(/teléfono/i) as HTMLInputElement;
+    await user.type(phoneInput, '11abcd55551234');
+    expect(phoneInput.value).not.toMatch(/[a-z]/i);
+
+    const emailInput = screen.getByRole('textbox', { name: /email/i });
+    await user.type(emailInput, 'usuario@gamil.com');
+    await user.type(screen.getByLabelText(/^contraseña/i), 'Password1');
+    await user.type(screen.getByLabelText(/confirmar contraseña/i), 'Password1');
+    await user.click(screen.getByRole('button', { name: /crear cuenta/i }));
+
+    expect(await screen.findByText(/¿quisiste escribir @gmail\.com\?/i)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await user.clear(emailInput);
+    await user.type(emailInput, 'user_name@gmail.com');
+    await user.click(screen.getByRole('button', { name: /crear cuenta/i }));
+
+    expect(
+      await screen.findByText(/en gmail solo se permiten letras, números y puntos/i),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  }, 15_000);
 });

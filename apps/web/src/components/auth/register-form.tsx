@@ -9,15 +9,20 @@ import {
   EyeOff,
   Lock,
   Mail,
-  Phone,
   RefreshCw,
   User,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Button, Input } from '@/components/ui';
+import { Button, Input, PhoneInputField } from '@/components/ui';
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import {
+  getEmailValidationError,
+  sanitizeEmailInput,
+  sanitizePersonNameInput,
+  validateOptionalPhone,
+} from '@/lib/form-input-guards';
 import { buildAuthLink } from '@/lib/return-url';
 import { GoogleOAuthButton } from './google-oauth-button';
 
@@ -38,11 +43,21 @@ function mapRegisterZodErrors(
   for (const issue of issues) {
     const field = issue.path[0];
     if (field === 'fullName' && !errors.fullName) {
-      errors.fullName = 'Ingresá tu nombre completo (mínimo 2 caracteres).';
+      if (issue.message.includes('numbers')) {
+        errors.fullName = 'El nombre y apellido no puede contener números.';
+      } else if (issue.message.includes('invalid characters')) {
+        errors.fullName = 'El nombre y apellido solo puede contener letras y espacios.';
+      } else {
+        errors.fullName = 'Ingresá tu nombre completo (mínimo 2 caracteres).';
+      }
     } else if (field === 'email' && !errors.email) {
-      errors.email = 'Ingresá un email válido.';
+      errors.email = issue.message.includes('misspelled')
+        ? 'Revisá el dominio del correo: ¿quisiste escribir @gmail.com?'
+        : 'Ingresá un email válido.';
     } else if (field === 'phone' && !errors.phone) {
-      errors.phone = 'Ingresá un teléfono válido (mínimo 6 caracteres).';
+      errors.phone = issue.message.includes('digits')
+        ? 'Ingresá solo números en el teléfono (sin letras).'
+        : 'Ingresá un teléfono válido (mínimo 6 caracteres).';
     } else if (field === 'password' && !errors.password) {
       errors.password = 'La contraseña debe tener al menos 8 caracteres, una letra y un número.';
     }
@@ -92,16 +107,24 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
       ...(phone.trim() ? { phone: phone.trim() } : {}),
     };
 
+    const emailError = getEmailValidationError(email);
+    const phoneError = validateOptionalPhone(phone);
     const parsed = registerSchema.safeParse(payload);
     const nextErrors: RegisterFieldErrors = parsed.success
       ? {}
       : mapRegisterZodErrors(parsed.error.issues);
 
+    if (emailError) {
+      nextErrors.email = emailError;
+    }
+    if (phoneError) {
+      nextErrors.phone = phoneError;
+    }
     if (password !== confirmPassword) {
       nextErrors.confirmPassword = 'Las contraseñas no coinciden.';
     }
 
-    if (!parsed.success || nextErrors.confirmPassword) {
+    if (!parsed.success || emailError || phoneError || nextErrors.confirmPassword) {
       setFieldErrors(nextErrors);
       return;
     }
@@ -250,7 +273,7 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
           required
           value={fullName}
           onChange={(e) => {
-            setFullName(e.target.value);
+            setFullName(sanitizePersonNameInput(e.target.value));
             if (fieldErrors.fullName) {
               setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
             }
@@ -265,12 +288,15 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
           name="email"
           type="email"
           autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           inputMode="email"
-          placeholder="tu@email.com"
+          placeholder="tu@gmail.com"
           required
           value={email}
           onChange={(e) => {
-            setEmail(e.target.value);
+            setEmail(sanitizeEmailInput(e.target.value));
             if (fieldErrors.email) {
               setFieldErrors((prev) => ({ ...prev, email: undefined }));
             }
@@ -280,23 +306,19 @@ export function RegisterForm({ returnUrl }: RegisterFormProps) {
           className="min-h-12"
         />
 
-        <Input
+        <PhoneInputField
           label="Teléfono (opcional)"
           name="phone"
-          type="tel"
           autoComplete="tel"
-          inputMode="tel"
-          placeholder="+54 9 11 1234-5678"
+          placeholder="11 1234-5678"
           value={phone}
-          onChange={(e) => {
-            setPhone(e.target.value);
+          onChange={(nextValue) => {
+            setPhone(nextValue);
             if (fieldErrors.phone) {
               setFieldErrors((prev) => ({ ...prev, phone: undefined }));
             }
           }}
           error={fieldErrors.phone}
-          leftIcon={<Phone className="h-4 w-4" />}
-          className="min-h-12"
         />
 
         <Input
