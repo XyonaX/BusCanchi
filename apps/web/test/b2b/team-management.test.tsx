@@ -340,9 +340,7 @@ describe('TeamManagementView & RBAC (FE-028)', () => {
 
     await user.type(within(dialog).getByLabelText(/email del integrante/i), 'correo-invalido');
     await user.click(within(dialog).getByRole('button', { name: /enviar invitación/i }));
-    expect(
-      await within(dialog).findByText('Ingresá un email válido para invitar al integrante.'),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(/ingresá un email válido/i)).toBeInTheDocument();
 
     const emailInput = within(dialog).getByLabelText(/email del integrante/i);
     await user.clear(emailInput);

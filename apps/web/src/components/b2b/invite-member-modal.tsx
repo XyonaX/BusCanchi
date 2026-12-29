@@ -23,6 +23,7 @@ import { Button, Input, Modal } from '@/components/ui';
 import { ApiError } from '@/lib/api-client';
 import { b2bApi } from '@/lib/b2b-api';
 import { cn } from '@/lib/cn';
+import { getEmailValidationError, sanitizeEmailInput } from '@/lib/form-input-guards';
 
 export interface InviteMemberResult {
   activeVenueMember: VenueMemberDto | null;
@@ -104,9 +105,10 @@ export function InviteMemberModal({
     setVenueError(null);
     setSubmitError(null);
 
+    const emailError = getEmailValidationError(email);
     const parsed = inviteVenueMemberSchema.safeParse({ email, role });
-    if (!parsed.success) {
-      setEmailError('Ingresá un email válido para invitar al integrante.');
+    if (!parsed.success || emailError) {
+      setEmailError(emailError ?? 'Ingresá un email válido para invitar al integrante.');
       return;
     }
 
@@ -203,12 +205,15 @@ export function InviteMemberModal({
           type="email"
           inputMode="email"
           autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           required
           autoFocus
           placeholder="staff@tuclub.com.ar"
           value={email}
           onChange={(e) => {
-            setEmail(e.target.value);
+            setEmail(sanitizeEmailInput(e.target.value));
             if (emailError) setEmailError(null);
           }}
           error={emailError ?? undefined}

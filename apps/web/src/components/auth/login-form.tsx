@@ -17,6 +17,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Input } from '@/components/ui';
 import { ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
+import { getEmailValidationError, sanitizeEmailInput } from '@/lib/form-input-guards';
 import { buildAuthLink, sanitizeReturnUrl } from '@/lib/return-url';
 import { GoogleOAuthButton } from './google-oauth-button';
 
@@ -76,9 +77,14 @@ export function LoginForm({ returnUrl }: LoginFormProps) {
     setResendSuccess(null);
     setIsEmailUnverified(false);
 
+    const emailError = getEmailValidationError(email);
     const parsed = loginSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      setFieldErrors(mapLoginZodErrors(parsed.error.issues));
+    if (!parsed.success || emailError) {
+      const nextErrors = parsed.success ? {} : mapLoginZodErrors(parsed.error.issues);
+      if (emailError) {
+        nextErrors.email = emailError;
+      }
+      setFieldErrors(nextErrors);
       return;
     }
 
@@ -192,12 +198,15 @@ export function LoginForm({ returnUrl }: LoginFormProps) {
           name="email"
           type="email"
           autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           inputMode="email"
-          placeholder="tu@email.com"
+          placeholder="tu@gmail.com"
           required
           value={email}
           onChange={(e) => {
-            setEmail(e.target.value);
+            setEmail(sanitizeEmailInput(e.target.value));
             if (fieldErrors.email) {
               setFieldErrors((prev) => ({ ...prev, email: undefined }));
             }

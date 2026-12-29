@@ -47,7 +47,7 @@ export function VenuePinMap({ latitude, longitude, onChange }: VenuePinMapProps)
       scrollWheelZoom: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(map);
@@ -76,7 +76,21 @@ export function VenuePinMap({ latitude, longitude, onChange }: VenuePinMapProps)
     mapRef.current = map;
     markerRef.current = marker;
 
+    const frameId = requestAnimationFrame(() => {
+      map.invalidateSize();
+    });
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            map.invalidateSize();
+          })
+        : null;
+    resizeObserver?.observe(container);
+
     return () => {
+      cancelAnimationFrame(frameId);
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       markerRef.current = null;

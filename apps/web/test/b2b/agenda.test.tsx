@@ -376,7 +376,7 @@ describe('AgendaView (FE-026 + FE-027)', () => {
         endsAt: `${TODAY}T18:00:00-03:00`,
         source: ManualBookingSource.WALK_IN,
         guestName: 'Martín Pérez',
-        guestPhone: '1155554444',
+        guestPhone: '+541155554444',
         depositPaidCents: 1_000_000,
         depositPaymentMethod: ManualPaymentMethod.CASH,
       });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidPhoneNumberFormat } from './auth';
 import type { OrganizationStatus, VenueRole, VenueStatus } from './enums';
 
 const ALLOWED_CUIT_PREFIXES = new Set(['20', '23', '24', '27', '30', '33', '34']);
@@ -121,6 +122,7 @@ const venueFieldsBaseSchema = z.object({
     .trim()
     .min(6, 'WhatsApp phone must be at least 6 characters')
     .max(30, 'WhatsApp phone must not exceed 30 characters')
+    .refine(isValidPhoneNumberFormat, 'WhatsApp phone can only contain digits and valid formatting')
     .nullable()
     .optional(),
   latitude: z

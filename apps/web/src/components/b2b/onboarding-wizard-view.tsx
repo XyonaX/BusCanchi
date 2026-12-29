@@ -25,12 +25,13 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { ArgentinaLocationOption } from '@/components/search/argentina-locations';
 import { LocationCombobox } from '@/components/search/location-combobox';
-import { Badge, Button, Card, Input, Skeleton } from '@/components/ui';
+import { Badge, Button, Card, Input, PhoneInputField, Skeleton } from '@/components/ui';
 import { ApiError } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { b2bApi } from '@/lib/b2b-api';
 import { VENUE_AMENITY_OPTIONS } from '@/lib/b2b-validation';
 import { cn } from '@/lib/cn';
+import { validateOptionalPhone } from '@/lib/form-input-guards';
 import { useDashboardVenueStore } from '@/stores/dashboard-venue-store';
 
 const VenuePinMap = dynamic(
@@ -194,6 +195,10 @@ export function OnboardingWizardView() {
     }
     if (address.trim().length < 4) {
       errors.address = 'Ingresá la dirección completa (mínimo 4 caracteres).';
+    }
+    const phoneError = validateOptionalPhone(whatsappPhone);
+    if (phoneError) {
+      errors.whatsappPhone = phoneError;
     }
     if (
       !Number.isFinite(latitude) ||
@@ -693,12 +698,17 @@ export function OnboardingWizardView() {
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
               />
-              <Input
+              <PhoneInputField
                 label="WhatsApp de recepción (opcional)"
-                placeholder="+54 9 11 5555-8421"
+                placeholder="11 5555-8421"
                 value={whatsappPhone}
-                onChange={(e) => setWhatsappPhone(e.target.value)}
-                className="tabular-nums"
+                onChange={(nextValue) => {
+                  setWhatsappPhone(nextValue);
+                  if (stepErrors.whatsappPhone) {
+                    setStepErrors((prev) => ({ ...prev, whatsappPhone: '' }));
+                  }
+                }}
+                error={stepErrors.whatsappPhone}
               />
               <div className="sm:col-span-2">
                 <Input

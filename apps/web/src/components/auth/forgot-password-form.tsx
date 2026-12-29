@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button, Input } from '@/components/ui';
 import { ApiError, authApi } from '@/lib/api-client';
+import { getEmailValidationError, sanitizeEmailInput } from '@/lib/form-input-guards';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -48,9 +49,10 @@ export function ForgotPasswordForm() {
     event.preventDefault();
     setEmailError(null);
 
+    const emailError = getEmailValidationError(email);
     const parsed = forgotPasswordSchema.safeParse({ email });
-    if (!parsed.success) {
-      setEmailError('Ingresá un email válido.');
+    if (!parsed.success || emailError) {
+      setEmailError(emailError ?? 'Ingresá un email válido.');
       return;
     }
 
@@ -128,12 +130,15 @@ export function ForgotPasswordForm() {
           name="email"
           type="email"
           autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           inputMode="email"
-          placeholder="jugador@ejemplo.com"
+          placeholder="jugador@gmail.com"
           required
           value={email}
           onChange={(e) => {
-            setEmail(e.target.value);
+            setEmail(sanitizeEmailInput(e.target.value));
             if (emailError) setEmailError(null);
           }}
           error={emailError ?? undefined}

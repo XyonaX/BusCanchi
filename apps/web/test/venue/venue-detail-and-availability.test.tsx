@@ -322,4 +322,26 @@ describe('VenueDetailView deposit/balance calculation and booking hold (FE-033)'
       expect(availabilityCalls).toBeGreaterThan(callsBeforeConflict);
     });
   });
+
+  it('renders interactive map container (no broken OSM iframe) with Google Maps and WhatsApp actions', async () => {
+    const { container } = render(
+      <AuthProvider skipInitialHydration>
+        <VenueDetailView venue={SAMPLE_VENUE} />
+      </AuthProvider>,
+    );
+
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(screen.getByTitle(/mapa de ubicación de palermo pádel club/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /centrar mapa en la ubicación del club/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /abrir en google maps/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('google.com/maps'),
+    );
+    expect(screen.getByRole('link', { name: /whatsapp del club/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('wa.me/5491155551010'),
+    );
+  });
 });

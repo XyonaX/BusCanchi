@@ -169,14 +169,17 @@ describe.runIf(runDbTests)(
       const authService = new AuthService(new PrismaAuthRepository(prisma), mailer);
       const app = createApp({ authService });
 
-      await request(app).post('/v1/auth/register').send({
+      const regRes = await request(app).post('/v1/auth/register').send({
         email: testEmail,
         password: 'CanchiStrong2026',
-        fullName: 'Integración BE-007',
+        fullName: 'Integración Sesión',
       });
-      await request(app).post('/v1/auth/verify-email').send({
+      expect(regRes.status).toBe(201);
+
+      const verifyRes = await request(app).post('/v1/auth/verify-email').send({
         token: mailer.outbox[0]!.rawToken,
       });
+      expect(verifyRes.status).toBe(200);
 
       const loginRes = await request(app).post('/v1/auth/login').send({
         email: testEmail,

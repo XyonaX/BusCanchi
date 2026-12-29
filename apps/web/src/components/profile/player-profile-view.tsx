@@ -6,7 +6,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Mail,
-  Phone,
   ShieldCheck,
   Smartphone,
   User,
@@ -22,11 +21,17 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  PhoneInputField,
   Toast,
   type ToastVariant,
 } from '@/components/ui';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/cn';
+import {
+  normalizePhoneToE164,
+  sanitizePersonNameInput,
+  validateOptionalPhone,
+} from '@/lib/form-input-guards';
 import { notificationsApi } from '@/lib/notifications-api';
 import {
   getActiveBrowserPushSubscription,
@@ -135,14 +140,24 @@ function mapProfileValidationErrors(
   for (const issue of issues) {
     const field = issue.path[0];
     if (field === 'fullName' && !nextErrors.fullName) {
-      nextErrors.fullName = issue.message.includes('at least')
-        ? 'El nombre debe tener al menos 2 caracteres.'
-        : 'El nombre no puede superar los 120 caracteres.';
+      if (issue.message.includes('numbers')) {
+        nextErrors.fullName = 'El nombre y apellido no puede contener números.';
+      } else if (issue.message.includes('invalid characters')) {
+        nextErrors.fullName = 'El nombre y apellido solo puede contener letras y espacios.';
+      } else if (issue.message.includes('at least')) {
+        nextErrors.fullName = 'El nombre debe tener al menos 2 caracteres.';
+      } else {
+        nextErrors.fullName = 'El nombre no puede superar los 120 caracteres.';
+      }
     }
     if (field === 'phone' && !nextErrors.phone) {
-      nextErrors.phone = issue.message.includes('at least')
-        ? 'El teléfono debe tener al menos 6 caracteres.'
-        : 'El teléfono no puede superar los 30 caracteres.';
+      if (issue.message.includes('digits')) {
+        nextErrors.phone = 'Ingresá solo números en el teléfono (sin letras).';
+      } else if (issue.message.includes('at least')) {
+        nextErrors.phone = 'El teléfono debe tener al menos 6 caracteres.';
+      } else {
+        nextErrors.phone = 'El teléfono no puede superar los 30 caracteres.';
+      }
     }
   }
   return nextErrors;
@@ -152,7 +167,7 @@ export function PlayerProfileView() {
   const { user, venues, updateProfile } = useAuth();
 
   const [fullName, setFullName] = useState(user?.fullName ?? '');
-  const [phone, setPhone] = useState(user?.phone ?? '');
+  const [phone, setPhone] = useState(() => normalizePhoneToE164(user?.phone));
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
@@ -170,7 +185,7 @@ export function PlayerProfileView() {
   useEffect(() => {
     if (!user) return;
     setFullName(user.fullName);
-    setPhone(user.phone ?? '');
+    setPhone(normalizePhoneToE164(user.phone));
   }, [user]);
 
   useEffect(() => {
@@ -230,20 +245,26 @@ export function PlayerProfileView() {
 
   const trimmedName = fullName.trim();
   const trimmedPhone = phone.trim();
-  const hasProfileChanges = trimmedName !== user.fullName || trimmedPhone !== (user.phone ?? '');
+  const normalizedStoredPhone = normalizePhoneToE164(user.phone);
+  const hasProfileChanges = trimmedName !== user.fullName || trimmedPhone !== normalizedStoredPhone;
 
   async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrors({});
     setToast(null);
 
+    const phoneError = validateOptionalPhone(trimmedPhone);
     const parsed = updateProfileSchema.safeParse({
       fullName: trimmedName,
       phone: trimmedPhone === '' ? null : trimmedPhone,
     });
 
-    if (!parsed.success) {
-      setErrors(mapProfileValidationErrors(parsed.error.issues));
+    if (!parsed.success || phoneError) {
+      const nextErrors = parsed.success ? {} : mapProfileValidationErrors(parsed.error.issues);
+      if (phoneError) {
+        nextErrors.phone = phoneError;
+      }
+      setErrors(nextErrors);
       return;
     }
 
@@ -254,7 +275,7 @@ export function PlayerProfileView() {
         phone: parsed.data.phone,
       });
       setFullName(updated.fullName);
-      setPhone(updated.phone ?? '');
+      setPhone(normalizePhoneToE164(updated.phone));
       setToast({
         variant: 'success',
         title: 'Cambios guardados',
@@ -528,7 +549,7 @@ export function PlayerProfileView() {
               name="fullName"
               value={fullName}
               onChange={(e) => {
-                setFullName(e.target.value);
+                setFullName(sanitizePersonNameInput(e.target.value));
                 if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: undefined }));
               }}
               leftIcon={<User className="h-4 w-4" />}
@@ -550,21 +571,18 @@ export function PlayerProfileView() {
               className="min-h-12"
             />
 
-            <Input
+            <PhoneInputField
               label="Teléfono / WhatsApp"
               name="phone"
-              type="tel"
               value={phone}
-              onChange={(e) => {
-                setPhone(e.target.value);
+              onChange={(nextValue) => {
+                setPhone(nextValue);
                 if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
               }}
-              leftIcon={<Phone className="h-4 w-4" />}
-              placeholder="+54 9 11 5555-1234"
+              placeholder="11 5555-1234"
               autoComplete="tel"
               helperText="Opcional. Dejalo vacío para quitarlo de tu perfil."
               error={errors.phone}
-              className="min-h-12"
             />
 
             <div className="flex justify-end pt-2">

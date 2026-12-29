@@ -19,7 +19,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Input, Modal, Select } from '@/components/ui';
+import { Button, Input, Modal, PhoneInputField, Select } from '@/components/ui';
 import {
   BLOCK_REASON_CHIPS,
   buildArgentinaIsoTimestamp,
@@ -30,6 +30,7 @@ import {
 import { ApiError } from '@/lib/api-client';
 import { b2bApi } from '@/lib/b2b-api';
 import { cn } from '@/lib/cn';
+import { sanitizePersonNameInput, validateOptionalPhone } from '@/lib/form-input-guards';
 
 export interface AgendaSlotSelection {
   courtId: string;
@@ -172,8 +173,13 @@ export function AgendaSlotModal({
       depositPaymentMethod,
     });
 
-    setFieldErrors(validation.fieldErrors);
-    if (Object.keys(validation.fieldErrors).length > 0) return;
+    const phoneError =
+      mode === ManualBookingSource.WALK_IN ? validateOptionalPhone(guestPhone) : null;
+    const nextFieldErrors = phoneError
+      ? { ...validation.fieldErrors, guestPhone: phoneError }
+      : validation.fieldErrors;
+    setFieldErrors(nextFieldErrors);
+    if (Object.keys(nextFieldErrors).length > 0) return;
 
     const startMin = timeToMinutes(startTime);
     const startsAt = buildArgentinaIsoTimestamp(isoDate, startMin);
@@ -353,16 +359,25 @@ export function AgendaSlotModal({
                 autoFocus
                 placeholder="Ej: Martín Pérez"
                 value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
+                onChange={(e) => {
+                  setGuestName(sanitizePersonNameInput(e.target.value));
+                  if (fieldErrors.guestName) {
+                    setFieldErrors((prev) => ({ ...prev, guestName: '' }));
+                  }
+                }}
                 error={fieldErrors.guestName}
               />
-              <Input
+              <PhoneInputField
                 label="Teléfono / WhatsApp (opcional)"
-                placeholder="Ej: 1155554444"
+                placeholder="11 5555-4444"
                 value={guestPhone}
-                onChange={(e) => setGuestPhone(e.target.value)}
+                onChange={(nextValue) => {
+                  setGuestPhone(nextValue);
+                  if (fieldErrors.guestPhone) {
+                    setFieldErrors((prev) => ({ ...prev, guestPhone: '' }));
+                  }
+                }}
                 error={fieldErrors.guestPhone}
-                className="tabular-nums"
               />
             </div>
 

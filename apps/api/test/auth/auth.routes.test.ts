@@ -119,7 +119,7 @@ describe.runIf(runDbTests)(
       const regRes = await request(app).post('/v1/auth/register').send({
         email: '  BE006.Integration@Canchi.com.ar ',
         password: 'CanchiStrong2026',
-        fullName: 'Integración BE-006',
+        fullName: 'Integración Registro',
       });
       expect(regRes.status).toBe(201);
 

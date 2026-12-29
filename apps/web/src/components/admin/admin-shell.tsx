@@ -25,7 +25,7 @@ export function AdminShell({ children }: AdminShellProps) {
     <div className="flex min-h-screen flex-col bg-surface-canvas text-text-primary">
       <SkipLink targetId="admin-main-content" />
 
-      <header className="sticky top-0 z-30 border-b border-border-default bg-surface-card">
+      <header className="sticky top-0 z-30 border-b border-border-default bg-surface-card pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex items-center gap-4">
             <BrandLogo href="/admin/clubes" subtitle="Admin" />

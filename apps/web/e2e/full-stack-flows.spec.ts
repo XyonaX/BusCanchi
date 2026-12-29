@@ -173,11 +173,11 @@ test.describe('Full-stack B2C & B2B E2E flows (FE-034)', () => {
       .getByLabel('Cancha')
       .selectOption({ label: 'Cancha 3 · Fútbol 5 Sintético' });
     await createDialog.getByLabel('Hora de inicio').selectOption('14:00');
-    await createDialog.getByLabel(/Nombre del jugador/i).fill('Jugador E2E Mostrador');
+    await createDialog.getByLabel(/Nombre del jugador/i).fill('Jugador Mostrador Prueba');
     await createDialog.getByRole('button', { name: /Confirmar turno/i }).click();
 
     // 3. Verify booking appears with pending club balance, then settle it in CASH
-    const bookingCell = page.getByRole('button', { name: /Jugador E2E Mostrador/i });
+    const bookingCell = page.getByRole('button', { name: /Jugador Mostrador Prueba/i });
     await expect(bookingCell).toBeVisible({ timeout: 15_000 });
     await expect(bookingCell).toContainText(/Falta cobrar/i);
     await bookingCell.click();
